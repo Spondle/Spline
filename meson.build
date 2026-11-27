@@ -36,6 +36,7 @@ app_sources = core_sources + files(
   'src/spline-inspector.c',
   'src/spline-layers-panel.c',
   'src/spline-dialogs.c',
+  'src/spline-preferences.c',
 ) + [resources]
 
 executable('spline',
@@ -58,8 +59,8 @@ install_data('data/icons/symbolic/apps/io.github.spondle.Spline-symbolic.svg',
 )
 
 test_core = executable('test-core',
-  core_sources + files('tests/test-core.c'),
-  dependencies: [gtk4_dep, cairo_dep, pangocairo_dep, xml_dep, math_dep],
+  core_sources + files('src/spline-preferences.c', 'tests/test-core.c'),
+  dependencies: [gtk4_dep, adw_dep, cairo_dep, pangocairo_dep, xml_dep, math_dep],
   include_directories: include_directories('src'),
 )
 

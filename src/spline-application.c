@@ -4,14 +4,53 @@
 
 struct _SplineApplication {
   AdwApplication parent_instance;
+  SplinePreferences *preferences;
 };
 
 G_DEFINE_FINAL_TYPE (SplineApplication, spline_application, ADW_TYPE_APPLICATION)
+
+SplinePreferences *
+spline_application_get_preferences (SplineApplication *self)
+{
+  return self->preferences;
+}
+
+static void
+on_preferences_changed (const SplinePreferences *prefs, gpointer user_data)
+{
+  SplineApplication *self = SPLINE_APPLICATION (user_data);
+  spline_preferences_apply_theme (prefs);
+  spline_preferences_apply_accelerators (prefs, GTK_APPLICATION (self));
+  spline_preferences_save (prefs);
+  for (GList *l = gtk_application_get_windows (GTK_APPLICATION (self)); l; l = l->next) {
+    if (SPLINE_IS_WINDOW (l->data))
+      spline_window_apply_preferences (SPLINE_WINDOW (l->data));
+  }
+}
+
+static void
+act_preferences (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer user_data)
+{
+  SplineApplication *self = SPLINE_APPLICATION (user_data);
+  GtkWindow *parent = gtk_application_get_active_window (GTK_APPLICATION (self));
+  spline_preferences_dialog_present (self->preferences, GTK_WIDGET (parent), "general",
+                                     on_preferences_changed, self);
+}
+
+static void
+act_shortcuts (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer user_data)
+{
+  SplineApplication *self = SPLINE_APPLICATION (user_data);
+  GtkWindow *parent = gtk_application_get_active_window (GTK_APPLICATION (self));
+  spline_preferences_dialog_present (self->preferences, GTK_WIDGET (parent), "shortcuts",
+                                     on_preferences_changed, self);
+}
 
 static void
 act_new_window (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer user_data)
 {
   SplineWindow *win = spline_window_new (ADW_APPLICATION (user_data));
+  spline_window_apply_startup_sizing (win);
   gtk_window_present (GTK_WINDOW (win));
 }
 
@@ -34,13 +73,21 @@ act_about (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer u
 static void
 act_quit (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer user_data)
 {
+  GtkApplication *app = GTK_APPLICATION (user_data);
+  GtkWindow *active = gtk_application_get_active_window (app);
+  if (SPLINE_IS_WINDOW (active))
+    spline_window_save_window_state (SPLINE_WINDOW (active));
   g_application_quit (G_APPLICATION (user_data));
 }
 
 static void
 spline_application_startup (GApplication *app)
 {
+  SplineApplication *self = SPLINE_APPLICATION (app);
   G_APPLICATION_CLASS (spline_application_parent_class)->startup (app);
+
+  self->preferences = spline_preferences_load ();
+  spline_preferences_apply_theme (self->preferences);
 
   GdkDisplay *display = gdk_display_get_default ();
   if (display) {
@@ -57,67 +104,25 @@ spline_application_startup (GApplication *app)
 
   static const GActionEntry app_actions[] = {
     { "new-window", act_new_window, NULL, NULL, NULL, { 0 } },
+    { "preferences", act_preferences, NULL, NULL, NULL, { 0 } },
+    { "shortcuts", act_shortcuts, NULL, NULL, NULL, { 0 } },
     { "about", act_about, NULL, NULL, NULL, { 0 } },
     { "quit", act_quit, NULL, NULL, NULL, { 0 } },
   };
   g_action_map_add_action_entries (G_ACTION_MAP (app), app_actions, G_N_ELEMENTS (app_actions), app);
 
-  GtkApplication *gapp = GTK_APPLICATION (app);
-  const char *accels_new_tab[] = { "<Control>n", NULL };
-  const char *accels_open[] = { "<Control>o", NULL };
-  const char *accels_save[] = { "<Control>s", NULL };
-  const char *accels_save_as[] = { "<Control><Shift>s", NULL };
-  const char *accels_export[] = { "<Control><Shift>e", NULL };
-  const char *accels_close_tab[] = { "<Control>w", NULL };
-  const char *accels_undo[] = { "<Control>z", NULL };
-  const char *accels_redo[] = { "<Control><Shift>z", "<Control>y", NULL };
-  const char *accels_cut[] = { "<Control>x", NULL };
-  const char *accels_copy[] = { "<Control>c", NULL };
-  const char *accels_paste[] = { "<Control>v", NULL };
-  const char *accels_dup[] = { "<Control>d", NULL };
-  const char *accels_sel_all[] = { "<Control>a", NULL };
-  const char *accels_grp[] = { "<Control>g", NULL };
-  const char *accels_ungrp[] = { "<Control><Shift>g", NULL };
-  const char *accels_zin[] = { "<Control>plus", "<Control>equal", NULL };
-  const char *accels_zout[] = { "<Control>minus", NULL };
-  const char *accels_zfit[] = { "<Control>0", NULL };
-  const char *accels_z100[] = { "<Control>1", NULL };
-  const char *accels_side[] = { "<Control>l", NULL };
-  const char *accels_xml[] = { "F12", NULL };
-  const char *accels_short[] = { "<Control>question", NULL };
-  const char *accels_quit[] = { "<Control>q", NULL };
-
-  gtk_application_set_accels_for_action (gapp, "win.new-tab", accels_new_tab);
-  gtk_application_set_accels_for_action (gapp, "win.open", accels_open);
-  gtk_application_set_accels_for_action (gapp, "win.save", accels_save);
-  gtk_application_set_accels_for_action (gapp, "win.save-as", accels_save_as);
-  gtk_application_set_accels_for_action (gapp, "win.export-png", accels_export);
-  gtk_application_set_accels_for_action (gapp, "win.close-tab", accels_close_tab);
-  gtk_application_set_accels_for_action (gapp, "win.undo", accels_undo);
-  gtk_application_set_accels_for_action (gapp, "win.redo", accels_redo);
-  gtk_application_set_accels_for_action (gapp, "win.cut", accels_cut);
-  gtk_application_set_accels_for_action (gapp, "win.copy", accels_copy);
-  gtk_application_set_accels_for_action (gapp, "win.paste", accels_paste);
-  gtk_application_set_accels_for_action (gapp, "win.duplicate", accels_dup);
-  gtk_application_set_accels_for_action (gapp, "win.select-all", accels_sel_all);
-  gtk_application_set_accels_for_action (gapp, "win.group", accels_grp);
-  gtk_application_set_accels_for_action (gapp, "win.ungroup", accels_ungrp);
-  gtk_application_set_accels_for_action (gapp, "win.zoom-in", accels_zin);
-  gtk_application_set_accels_for_action (gapp, "win.zoom-out", accels_zout);
-  gtk_application_set_accels_for_action (gapp, "win.zoom-fit", accels_zfit);
-  gtk_application_set_accels_for_action (gapp, "win.zoom-100", accels_z100);
-  gtk_application_set_accels_for_action (gapp, "win.toggle-sidebar", accels_side);
-  gtk_application_set_accels_for_action (gapp, "win.toggle-xml", accels_xml);
-  gtk_application_set_accels_for_action (gapp, "win.shortcuts", accels_short);
-  gtk_application_set_accels_for_action (gapp, "app.quit", accels_quit);
+  spline_preferences_apply_accelerators (self->preferences, GTK_APPLICATION (app));
 }
 
 static void
 spline_application_activate (GApplication *app)
 {
   GtkWindow *win = gtk_application_get_active_window (GTK_APPLICATION (app));
-  if (!win)
-    win = GTK_WINDOW (spline_window_new (ADW_APPLICATION (app)));
+  if (!win) {
+    SplineWindow *sw = spline_window_new (ADW_APPLICATION (app));
+    spline_window_apply_startup_sizing (sw);
+    win = GTK_WINDOW (sw);
+  }
   gtk_window_present (win);
 }
 
@@ -128,8 +133,11 @@ spline_application_open (GApplication *app,
                          const gchar *hint G_GNUC_UNUSED)
 {
   GtkWindow *win = gtk_application_get_active_window (GTK_APPLICATION (app));
-  if (!win)
+  gboolean newly_created = FALSE;
+  if (!win) {
     win = GTK_WINDOW (spline_window_new_empty (ADW_APPLICATION (app)));
+    newly_created = TRUE;
+  }
 
   for (gint i = 0; i < n_files; i++)
     spline_window_open_file (SPLINE_WINDOW (win), files[i]);
@@ -137,12 +145,23 @@ spline_application_open (GApplication *app,
   if (adw_tab_view_get_n_pages (spline_window_get_tab_view (SPLINE_WINDOW (win))) == 0)
     spline_window_add_new_tab (SPLINE_WINDOW (win), NULL);
 
+  if (newly_created)
+    spline_window_apply_startup_sizing (SPLINE_WINDOW (win));
   gtk_window_present (win);
+}
+
+static void
+spline_application_finalize (GObject *object)
+{
+  SplineApplication *self = SPLINE_APPLICATION (object);
+  g_clear_pointer (&self->preferences, spline_preferences_free);
+  G_OBJECT_CLASS (spline_application_parent_class)->finalize (object);
 }
 
 static void
 spline_application_class_init (SplineApplicationClass *klass)
 {
+  G_OBJECT_CLASS (klass)->finalize = spline_application_finalize;
   GApplicationClass *ac = G_APPLICATION_CLASS (klass);
   ac->startup = spline_application_startup;
   ac->activate = spline_application_activate;

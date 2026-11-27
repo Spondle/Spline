@@ -6,6 +6,7 @@
 #include "spline-document.h"
 #include "spline-geometry.h"
 #include "spline-io.h"
+#include "spline-preferences.h"
 #include "spline-renderer.h"
 
 static void
@@ -239,6 +240,67 @@ test_svg_io_and_render (void)
   spline_document_free (doc);
 }
 
+static void
+test_preferences_and_keybinds (void)
+{
+  g_autofree char *tmp_cfg = g_dir_make_tmp ("spline-prefs-test-XXXXXX", NULL);
+  g_setenv ("XDG_CONFIG_HOME", tmp_cfg, TRUE);
+
+  SplinePreferences *p = spline_preferences_load ();
+  g_assert_nonnull (p);
+  g_assert_cmpstr (spline_preferences_get_keybind (p, "win.tool-select"), ==, "v");
+  g_assert_cmpstr (spline_preferences_get_keybind (p, "win.tool-pen"), ==, "b");
+  g_assert_cmpint (p->default_width, ==, 800);
+  g_assert_cmpint (p->default_height, ==, 600);
+
+  /* Customize & detect conflicts */
+  spline_preferences_set_keybind (p, "win.tool-pen", "k");
+  g_assert_cmpstr (spline_preferences_get_keybind (p, "win.tool-pen"), ==, "k");
+  g_assert_true (spline_preferences_is_keybind_custom (p, "win.tool-pen"));
+  g_assert_true (spline_preferences_has_custom_keybinds (p));
+
+  const SplineKeybindSpec *c1 = spline_preferences_find_keybind_conflict (p, "win.tool-rect", "k");
+  g_assert_nonnull (c1);
+  g_assert_cmpstr (c1->id, ==, "win.tool-pen");
+  g_assert_null (spline_preferences_find_keybind_conflict (p, "win.tool-pen", "k"));
+
+  /* Local keybind matching */
+  g_assert_cmpstr (spline_preferences_match_local_keybind (p, GDK_KEY_k, 0), ==, "win.tool-pen");
+  g_assert_cmpstr (spline_preferences_match_local_keybind (p, GDK_KEY_K, 0), ==, "win.tool-pen");
+  g_assert_null (spline_preferences_match_local_keybind (p, GDK_KEY_b, 0));
+
+  /* Accel formatting */
+  g_autofree char *lbl = spline_preferences_format_accel_label ("<Primary><Shift>z");
+  g_assert_nonnull (strstr (lbl, "Ctrl"));
+  g_assert_nonnull (strstr (lbl, "Shift"));
+  g_assert_nonnull (strstr (lbl, "Z"));
+
+  /* Save & reload */
+  p->color_scheme = SPLINE_COLOR_SCHEME_DARK;
+  p->default_width = 1280;
+  p->show_toolbar = FALSE;
+  spline_preferences_save (p);
+  spline_preferences_free (p);
+
+  SplinePreferences *p2 = spline_preferences_load ();
+  g_assert_cmpint (p2->color_scheme, ==, SPLINE_COLOR_SCHEME_DARK);
+  g_assert_cmpint (p2->default_width, ==, 1280);
+  g_assert_false (p2->show_toolbar);
+  g_assert_cmpstr (spline_preferences_get_keybind (p2, "win.tool-pen"), ==, "k");
+
+  /* Reset single & reset all */
+  spline_preferences_reset_keybind (p2, "win.tool-pen");
+  g_assert_cmpstr (spline_preferences_get_keybind (p2, "win.tool-pen"), ==, "b");
+  g_assert_false (spline_preferences_is_keybind_custom (p2, "win.tool-pen"));
+
+  spline_preferences_set_keybind (p2, "win.tool-select", "q");
+  spline_preferences_reset_all_keybinds (p2);
+  g_assert_false (spline_preferences_has_custom_keybinds (p2));
+  g_assert_cmpstr (spline_preferences_get_keybind (p2, "win.tool-select"), ==, "v");
+
+  spline_preferences_free (p2);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -246,5 +308,6 @@ main (int argc, char **argv)
   g_test_add_func ("/spline/geometry", test_geometry);
   g_test_add_func ("/spline/document_and_history", test_document_and_history);
   g_test_add_func ("/spline/svg_io_and_render", test_svg_io_and_render);
+  g_test_add_func ("/spline/preferences_and_keybinds", test_preferences_and_keybinds);
   return g_test_run ();
 }

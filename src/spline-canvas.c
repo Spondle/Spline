@@ -91,6 +91,8 @@ struct _SplineCanvas {
 
   gboolean space_panning;
   gboolean middle_panning;
+  gboolean has_pointer;
+  double pointer_sx, pointer_sy;
   double drag_start_sx, drag_start_sy;
   double pan_last_sx, pan_last_sy;
   double pinch_base_zoom;
@@ -140,6 +142,42 @@ clear_overlays_transient (SplineCanvas *self)
 }
 
 static void
+clamp_viewport (SplineCanvas *self)
+{
+  if (!self->doc) return;
+  int vw = gtk_widget_get_width (GTK_WIDGET (self));
+  int vh = gtk_widget_get_height (GTK_WIDGET (self));
+  if (vw <= 20 || vh <= 20) return;
+
+  double art_w = self->doc->width * self->viewport.zoom;
+  double art_h = self->doc->height * self->viewport.zoom;
+  double margin = 96.0;
+
+  double min_x = (art_w + margin <= vw) ? (-art_w + margin) : (vw - art_w - margin);
+  double max_x = (art_w + margin <= vw) ? (vw - margin) : margin;
+  if (min_x > max_x) { double t = min_x; min_x = max_x; max_x = t; }
+  self->viewport.pan_x = CLAMP (self->viewport.pan_x, min_x, max_x);
+
+  double min_y = (art_h + margin <= vh) ? (-art_h + margin) : (vh - art_h - margin);
+  double max_y = (art_h + margin <= vh) ? (vh - margin) : margin;
+  if (min_y > max_y) { double t = min_y; min_y = max_y; max_y = t; }
+  self->viewport.pan_y = CLAMP (self->viewport.pan_y, min_y, max_y);
+}
+
+static void
+on_canvas_resize (GtkDrawingArea *area G_GNUC_UNUSED, int w, int h, gpointer user_data)
+{
+  SplineCanvas *self = SPLINE_CANVAS (user_data);
+  if (w <= 20 || h <= 20 || !self->doc) return;
+  if (!self->fitted_once) {
+    self->fitted_once = TRUE;
+    spline_viewport_fit (&self->viewport, self->doc->width, self->doc->height, (double) w, (double) h, 48.0);
+    g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
+  }
+  clamp_viewport (self);
+}
+
+static void
 on_draw (GtkDrawingArea *area G_GNUC_UNUSED,
          cairo_t *cr,
          int width,
@@ -151,6 +189,7 @@ on_draw (GtkDrawingArea *area G_GNUC_UNUSED,
   if (!self->fitted_once && width > 40 && height > 40) {
     self->fitted_once = TRUE;
     spline_viewport_fit (&self->viewport, self->doc->width, self->doc->height, (double) width, (double) height, 48.0);
+    clamp_viewport (self);
     g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
   }
   gboolean dark = adw_style_manager_get_dark (adw_style_manager_get_default ());
@@ -498,6 +537,7 @@ on_drag_update (GtkGestureDrag *gesture, double ox, double oy, gpointer user_dat
   if (self->drag_mode == DRAG_PAN) {
     self->viewport.pan_x += sx - self->pan_last_sx;
     self->viewport.pan_y += sy - self->pan_last_sy;
+    clamp_viewport (self);
     self->pan_last_sx = sx;
     self->pan_last_sy = sy;
     gtk_widget_queue_draw (GTK_WIDGET (self));
@@ -785,6 +825,7 @@ on_mid_update (GtkGestureDrag *g G_GNUC_UNUSED, double ox, double oy, gpointer u
   double sx = self->drag_start_sx + ox, sy = self->drag_start_sy + oy;
   self->viewport.pan_x += sx - self->pan_last_sx;
   self->viewport.pan_y += sy - self->pan_last_sy;
+  clamp_viewport (self);
   self->pan_last_sx = sx; self->pan_last_sy = sy;
   gtk_widget_queue_draw (GTK_WIDGET (self));
 }
@@ -916,6 +957,9 @@ static void
 on_motion (GtkEventControllerMotion *ctrl G_GNUC_UNUSED, double sx, double sy, gpointer user_data)
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
+  self->has_pointer = TRUE;
+  self->pointer_sx = sx;
+  self->pointer_sy = sy;
   double dx, dy;
   spline_viewport_screen_to_doc (&self->viewport, sx, sy, &dx, &dy);
   g_signal_emit (self, signals[SIG_CURSOR_MOVED], 0, TRUE, dx, dy);
@@ -958,6 +1002,7 @@ static void
 on_leave (GtkEventControllerMotion *ctrl G_GNUC_UNUSED, gpointer user_data)
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
+  self->has_pointer = FALSE;
   g_signal_emit (self, signals[SIG_CURSOR_MOVED], 0, FALSE, 0.0, 0.0);
 }
 
@@ -966,20 +1011,30 @@ on_scroll (GtkEventControllerScroll *ctrl, double dx, double dy, gpointer user_d
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
   GdkModifierType state = gtk_event_controller_get_current_event_state (GTK_EVENT_CONTROLLER (ctrl));
+  GdkScrollUnit unit = gtk_event_controller_scroll_get_unit (ctrl);
+
   if (state & GDK_CONTROL_MASK) {
-    double factor = (dy < 0.0) ? 1.12 : (1.0 / 1.12);
-    double cx = gtk_widget_get_width (GTK_WIDGET (self)) * 0.5;
-    double cy = gtk_widget_get_height (GTK_WIDGET (self)) * 0.5;
-    spline_viewport_zoom_at (&self->viewport, self->viewport.zoom * factor, cx, cy);
+    double step_dy = (unit == GDK_SCROLL_UNIT_SURFACE) ? (dy / 40.0) : dy;
+    double factor = pow (1.12, -step_dy);
+    double ax = self->has_pointer ? self->pointer_sx : gtk_widget_get_width (GTK_WIDGET (self)) * 0.5;
+    double ay = self->has_pointer ? self->pointer_sy : gtk_widget_get_height (GTK_WIDGET (self)) * 0.5;
+    spline_viewport_zoom_at (&self->viewport, self->viewport.zoom * factor, ax, ay);
+    clamp_viewport (self);
     g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
     gtk_widget_queue_draw (GTK_WIDGET (self));
     return TRUE;
   }
-  if (state & GDK_SHIFT_MASK) self->viewport.pan_x -= dy * 36.0;
-  else {
-    self->viewport.pan_x -= dx * 36.0;
-    self->viewport.pan_y -= dy * 36.0;
+
+  /* Wayland/touchpad SURFACE unit delivers pixel deltas; WHEEL delivers discrete ticks */
+  double scale = (unit == GDK_SCROLL_UNIT_SURFACE) ? 1.0 : 40.0;
+  if (state & GDK_SHIFT_MASK) {
+    double delta = (fabs (dx) > fabs (dy) ? dx : dy);
+    self->viewport.pan_x -= delta * scale;
+  } else {
+    self->viewport.pan_x -= dx * scale;
+    self->viewport.pan_y -= dy * scale;
   }
+  clamp_viewport (self);
   gtk_widget_queue_draw (GTK_WIDGET (self));
   return TRUE;
 }
@@ -998,6 +1053,7 @@ on_pinch_scale (GtkGestureZoom *g G_GNUC_UNUSED, double scale, gpointer user_dat
   double cx = gtk_widget_get_width (GTK_WIDGET (self)) * 0.5;
   double cy = gtk_widget_get_height (GTK_WIDGET (self)) * 0.5;
   spline_viewport_zoom_at (&self->viewport, self->pinch_base_zoom * scale, cx, cy);
+  clamp_viewport (self);
   g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
   gtk_widget_queue_draw (GTK_WIDGET (self));
 }
@@ -1052,16 +1108,6 @@ on_key_pressed (GtkEventControllerKey *ctrl G_GNUC_UNUSED,
         self->overlay->selected_node_idx = -1;
         spline_canvas_emit_document_changed (self);
         gtk_widget_queue_draw (GTK_WIDGET (self));
-        return TRUE;
-      }
-    }
-  }
-
-  char low = g_ascii_tolower (name[0]);
-  if (name[1] == '\0') {
-    for (int i = 0; i < SPLINE_TOOL_COUNT; i++) {
-      if (g_ascii_tolower (TOOL_SPECS[i].shortcut[0]) == low) {
-        spline_canvas_set_active_tool (self, TOOL_SPECS[i].id);
         return TRUE;
       }
     }
@@ -1197,6 +1243,7 @@ spline_canvas_init (SplineCanvas *self)
   self->active_tool = SPLINE_TOOL_SELECT;
 
   gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (self), on_draw, self, NULL);
+  g_signal_connect (self, "resize", G_CALLBACK (on_canvas_resize), self);
 
   GtkGesture *drag = gtk_gesture_drag_new ();
   gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (drag), 1);
@@ -1301,8 +1348,12 @@ spline_canvas_set_document (SplineCanvas *self, SplineDocument *doc, gboolean fi
   self->overlay->selected_sp_idx = -1;
   self->overlay->selected_node_idx = -1;
   clear_overlays_transient (self);
-  if (fit && gtk_widget_get_width (GTK_WIDGET (self)) > 40)
+  if (fit && gtk_widget_get_width (GTK_WIDGET (self)) > 40) {
     spline_canvas_zoom_to_fit (self);
+  } else {
+    self->fitted_once = !fit;
+    clamp_viewport (self);
+  }
   notify_selection (self);
 }
 
@@ -1354,6 +1405,7 @@ spline_canvas_set_zoom (SplineCanvas *self, double zoom)
   double cx = gtk_widget_get_width (GTK_WIDGET (self)) * 0.5;
   double cy = gtk_widget_get_height (GTK_WIDGET (self)) * 0.5;
   spline_viewport_zoom_at (&self->viewport, zoom, cx, cy);
+  clamp_viewport (self);
   g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
   gtk_widget_queue_draw (GTK_WIDGET (self));
 }
@@ -1364,7 +1416,9 @@ spline_canvas_zoom_to_fit (SplineCanvas *self)
   int w = gtk_widget_get_width (GTK_WIDGET (self));
   int h = gtk_widget_get_height (GTK_WIDGET (self));
   if (w > 20 && h > 20 && self->doc) {
+    self->fitted_once = TRUE;
     spline_viewport_fit (&self->viewport, self->doc->width, self->doc->height, (double) w, (double) h, 48.0);
+    clamp_viewport (self);
     g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
     gtk_widget_queue_draw (GTK_WIDGET (self));
   }

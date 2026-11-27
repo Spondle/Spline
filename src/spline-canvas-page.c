@@ -104,44 +104,47 @@ draw_dual_swatch (GtkDrawingArea *area G_GNUC_UNUSED,
     }
   }
 
-  /* Bottom-right: Stroke square */
-  double sw = w * 0.56, sh = h * 0.56;
-  double sx = w - sw - 1.0, sy = h - sh - 1.0;
+  /* Bottom-right: Stroke circle (Paint-style overlapping circles) */
+  double sx = w * 0.65, sy = h * 0.63, sr = 7.5;
   if (st.stroke.enabled) {
+    cairo_arc (cr, sx, sy, sr, 0, 2.0 * G_PI);
     cairo_set_source_rgba (cr, st.stroke.color.r, st.stroke.color.g, st.stroke.color.b, st.stroke.color.a);
-    cairo_rectangle (cr, sx, sy, sw, sh);
-    cairo_fill (cr);
+    cairo_fill_preserve (cr);
+    cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.85);
+    cairo_set_line_width (cr, 1.2);
+    cairo_stroke (cr);
   } else {
-    cairo_set_source_rgb (cr, 0.9, 0.9, 0.9);
-    cairo_rectangle (cr, sx, sy, sw, sh);
-    cairo_fill (cr);
+    cairo_arc (cr, sx, sy, sr, 0, 2.0 * G_PI);
+    cairo_set_source_rgba (cr, 0.85, 0.85, 0.88, 0.45);
+    cairo_fill_preserve (cr);
+    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.35);
+    cairo_set_line_width (cr, 1.2);
+    cairo_stroke (cr);
   }
-  cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.35);
-  cairo_set_line_width (cr, 1.0);
-  cairo_rectangle (cr, sx + 0.5, sy + 0.5, sw - 1.0, sh - 1.0);
-  cairo_stroke (cr);
 
-  /* Top-left: Fill square */
-  double fx = 1.0, fy = 1.0;
+  /* Top-left: Fill circle */
+  double fx = w * 0.36, fy = h * 0.38, fr = 8.5;
+  cairo_arc (cr, fx, fy, fr, 0, 2.0 * G_PI);
   if (st.fill.kind == SPLINE_FILL_NONE) {
     cairo_set_source_rgb (cr, 0.96, 0.96, 0.97);
-    cairo_rectangle (cr, fx, fy, sw, sh);
-    cairo_fill (cr);
+    cairo_fill_preserve (cr);
+    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.35);
+    cairo_set_line_width (cr, 1.0);
+    cairo_stroke (cr);
     cairo_set_source_rgb (cr, 0.88, 0.11, 0.14);
     cairo_set_line_width (cr, 1.8);
-    cairo_move_to (cr, fx + 2.0, fy + sh - 2.0);
-    cairo_line_to (cr, fx + sw - 2.0, fy + 2.0);
+    double d = fr * 0.62;
+    cairo_move_to (cr, fx - d, fy + d);
+    cairo_line_to (cr, fx + d, fy - d);
     cairo_stroke (cr);
   } else {
     SplineColor fc = st.fill.color;
     cairo_set_source_rgba (cr, fc.r, fc.g, fc.b, fc.a);
-    cairo_rectangle (cr, fx, fy, sw, sh);
-    cairo_fill (cr);
+    cairo_fill_preserve (cr);
+    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.25);
+    cairo_set_line_width (cr, 1.0);
+    cairo_stroke (cr);
   }
-  cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.4);
-  cairo_set_line_width (cr, 1.0);
-  cairo_rectangle (cr, fx + 0.5, fy + 0.5, sw - 1.0, sh - 1.0);
-  cairo_stroke (cr);
 }
 
 static void
@@ -365,11 +368,13 @@ build_osd_toolbar (SplineCanvasPage *self)
 
   /* Undo / Redo */
   self->undo_btn = gtk_button_new_from_icon_name ("edit-undo-symbolic");
+  gtk_widget_add_css_class (self->undo_btn, "flat");
   gtk_widget_set_tooltip_text (self->undo_btn, "Undo (Ctrl+Z)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (self->undo_btn), "win.undo");
   gtk_box_append (GTK_BOX (pill), self->undo_btn);
 
   self->redo_btn = gtk_button_new_from_icon_name ("edit-redo-symbolic");
+  gtk_widget_add_css_class (self->redo_btn, "flat");
   gtk_widget_set_tooltip_text (self->redo_btn, "Redo (Ctrl+Shift+Z)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (self->redo_btn), "win.redo");
   gtk_box_append (GTK_BOX (pill), self->redo_btn);
@@ -382,6 +387,7 @@ build_osd_toolbar (SplineCanvasPage *self)
   for (int i = 0; i < 2; i++) {
     const SplineToolSpec *sp = spline_canvas_get_tool_spec (primary_tools[i]);
     GtkWidget *tb = gtk_toggle_button_new ();
+    gtk_widget_add_css_class (tb, "flat");
     gtk_button_set_icon_name (GTK_BUTTON (tb), sp->icon_name);
     g_autofree char *tip = g_strdup_printf ("%s (%s)", sp->label, sp->shortcut);
     gtk_widget_set_tooltip_text (tb, tip);
@@ -395,6 +401,7 @@ build_osd_toolbar (SplineCanvasPage *self)
 
   /* Shapes MenuButton (just like Paint's Shapes tile popover!) */
   self->shapes_btn = gtk_menu_button_new ();
+  gtk_widget_add_css_class (self->shapes_btn, "flat");
   gtk_widget_add_css_class (self->shapes_btn, "spline-shapes-button");
   gtk_widget_set_tooltip_text (self->shapes_btn, "Shapes (R / U / O / L / P / S)");
   GtkWidget *sbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
@@ -438,6 +445,7 @@ build_osd_toolbar (SplineCanvasPage *self)
   for (int i = 0; i < 4; i++) {
     const SplineToolSpec *sp = spline_canvas_get_tool_spec (draw_tools[i]);
     GtkWidget *tb = gtk_toggle_button_new ();
+    gtk_widget_add_css_class (tb, "flat");
     gtk_button_set_icon_name (GTK_BUTTON (tb), sp->icon_name);
     g_autofree char *tip = g_strdup_printf ("%s (%s)", sp->label, sp->shortcut);
     gtk_widget_set_tooltip_text (tb, tip);
@@ -452,10 +460,12 @@ build_osd_toolbar (SplineCanvasPage *self)
 
   /* Paint-style dual Fill/Stroke Color Button + Palette Popover */
   self->color_btn = gtk_menu_button_new ();
+  gtk_widget_add_css_class (self->color_btn, "flat");
+  gtk_widget_add_css_class (self->color_btn, "spline-color-button");
   gtk_widget_set_tooltip_text (self->color_btn, "Fill & Stroke Palette (Click = Fill, Right-click = Stroke)");
   self->color_swatch_preview = gtk_drawing_area_new ();
-  gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (self->color_swatch_preview), 22);
-  gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (self->color_swatch_preview), 22);
+  gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (self->color_swatch_preview), 28);
+  gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (self->color_swatch_preview), 26);
   gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (self->color_swatch_preview), draw_dual_swatch, self, NULL);
   gtk_menu_button_set_child (GTK_MENU_BUTTON (self->color_btn), self->color_swatch_preview);
 
@@ -532,6 +542,7 @@ build_osd_toolbar (SplineCanvasPage *self)
 
   /* Stroke Width Pill Button */
   self->width_btn = gtk_menu_button_new ();
+  gtk_widget_add_css_class (self->width_btn, "flat");
   gtk_menu_button_set_label (GTK_MENU_BUTTON (self->width_btn), "2 px");
   gtk_widget_add_css_class (self->width_btn, "spline-size-button");
   gtk_widget_set_tooltip_text (self->width_btn, "Stroke Width");
@@ -585,7 +596,7 @@ spline_canvas_page_init (SplineCanvasPage *self)
   adw_overlay_split_view_set_sidebar_position (self->split_view, GTK_PACK_END);
   adw_overlay_split_view_set_min_sidebar_width (self->split_view, 290);
   adw_overlay_split_view_set_max_sidebar_width (self->split_view, 360);
-  adw_overlay_split_view_set_show_sidebar (self->split_view, TRUE);
+  adw_overlay_split_view_set_show_sidebar (self->split_view, FALSE);
   adw_toast_overlay_set_child (self->toast_overlay, GTK_WIDGET (self->split_view));
 
   /* Center Stack: Canvas vs Live XML */
@@ -716,6 +727,19 @@ gboolean
 spline_canvas_page_get_sidebar_visible (SplineCanvasPage *self)
 {
   return adw_overlay_split_view_get_show_sidebar (self->split_view);
+}
+
+void
+spline_canvas_page_set_osd_visible (SplineCanvasPage *self, gboolean visible)
+{
+  if (self->osd_pill)
+    gtk_widget_set_visible (self->osd_pill, visible);
+}
+
+gboolean
+spline_canvas_page_get_osd_visible (SplineCanvasPage *self)
+{
+  return self->osd_pill ? gtk_widget_get_visible (self->osd_pill) : TRUE;
 }
 
 void

@@ -15,6 +15,8 @@ void              spline_canvas_page_set_document (SplineCanvasPage *self, Splin
 
 void              spline_canvas_page_set_sidebar_visible (SplineCanvasPage *self, gboolean visible);
 gboolean          spline_canvas_page_get_sidebar_visible (SplineCanvasPage *self);
+void              spline_canvas_page_set_osd_visible (SplineCanvasPage *self, gboolean visible);
+gboolean          spline_canvas_page_get_osd_visible (SplineCanvasPage *self);
 void              spline_canvas_page_set_xml_mode (SplineCanvasPage *self, gboolean xml_mode);
 gboolean          spline_canvas_page_get_xml_mode (SplineCanvasPage *self);
 

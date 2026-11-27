@@ -1,8 +1,10 @@
 #include "spline-window.h"
 
 #include <math.h>
+#include "spline-application.h"
 #include "spline-dialogs.h"
 #include "spline-io.h"
+#include "spline-preferences.h"
 
 #define MAX_RECENT_FILES 8
 
@@ -24,17 +26,22 @@ struct _SplineWindow {
   GtkLabel *info_zoom_label;
   GtkLabel *info_bg_label;
   GtkLabel *info_path_label;
-
-  GtkToggleButton *theme_follow_btn;
-  GtkToggleButton *theme_light_btn;
-  GtkToggleButton *theme_dark_btn;
-  GtkWidget *theme_follow_check;
-  GtkWidget *theme_light_check;
-  GtkWidget *theme_dark_check;
-  gboolean syncing_theme;
 };
 
 G_DEFINE_FINAL_TYPE (SplineWindow, spline_window, ADW_TYPE_APPLICATION_WINDOW)
+
+static SplinePreferences *
+get_app_prefs (SplineWindow *self)
+{
+  GtkApplication *app = gtk_window_get_application (GTK_WINDOW (self));
+  if (!app) {
+    GApplication *def = g_application_get_default ();
+    if (GTK_IS_APPLICATION (def)) app = GTK_APPLICATION (def);
+  }
+  if (SPLINE_IS_APPLICATION (app))
+    return spline_application_get_preferences (SPLINE_APPLICATION (app));
+  return NULL;
+}
 
 static SplineCanvasPage *
 get_active_page (SplineWindow *self)
@@ -658,62 +665,71 @@ static void act_toggle_xml (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_U
   }
 }
 
-static void act_shortcuts (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer d)
-{ spline_dialog_shortcuts (GTK_WIDGET (d)); }
+static void
+act_toggle_toolbar_state (GSimpleAction *act, GVariant *state, gpointer d)
+{
+  SplineWindow *self = SPLINE_WINDOW (d);
+  gboolean v = g_variant_get_boolean (state);
+  g_simple_action_set_state (act, state);
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (prefs) {
+    prefs->show_toolbar = v;
+    spline_preferences_save (prefs);
+  }
+  int n = adw_tab_view_get_n_pages (self->tab_view);
+  for (int i = 0; i < n; i++) {
+    GtkWidget *ch = adw_tab_page_get_child (adw_tab_view_get_nth_page (self->tab_view, i));
+    if (SPLINE_IS_CANVAS_PAGE (ch))
+      spline_canvas_page_set_osd_visible (SPLINE_CANVAS_PAGE (ch), v);
+  }
+}
+
+static void
+act_toggle_fullscreen (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer d)
+{
+  GtkWindow *win = GTK_WINDOW (d);
+  if (gtk_window_is_fullscreen (win)) gtk_window_unfullscreen (win);
+  else gtk_window_fullscreen (win);
+}
+
+static void
+act_set_tool (GSimpleAction *act, GVariant *p G_GNUC_UNUSED, gpointer d)
+{
+  SplineWindow *self = SPLINE_WINDOW (d);
+  SplineCanvasPage *pg = get_active_page (self);
+  if (!pg) return;
+  const char *name = g_action_get_name (G_ACTION (act));
+  static const struct { const char *act_name; SplineToolId tid; } tool_map[] = {
+    { "tool-select",       SPLINE_TOOL_SELECT },
+    { "tool-node",         SPLINE_TOOL_NODE },
+    { "tool-rect",         SPLINE_TOOL_RECT },
+    { "tool-rounded-rect", SPLINE_TOOL_ROUNDED_RECT },
+    { "tool-ellipse",      SPLINE_TOOL_ELLIPSE },
+    { "tool-line",         SPLINE_TOOL_LINE },
+    { "tool-polygon",      SPLINE_TOOL_POLYGON },
+    { "tool-star",         SPLINE_TOOL_STAR },
+    { "tool-pen",          SPLINE_TOOL_PEN },
+    { "tool-pencil",       SPLINE_TOOL_PENCIL },
+    { "tool-text",         SPLINE_TOOL_TEXT },
+    { "tool-eyedropper",   SPLINE_TOOL_EYEDROPPER },
+    { "tool-pan",          SPLINE_TOOL_PAN },
+  };
+  for (gsize i = 0; i < G_N_ELEMENTS (tool_map); i++) {
+    if (g_strcmp0 (name, tool_map[i].act_name) == 0) {
+      spline_canvas_set_active_tool (spline_canvas_page_get_canvas (pg), tool_map[i].tid);
+      return;
+    }
+  }
+}
 
 static void act_simple_edit (GSimpleAction *act, GVariant *p G_GNUC_UNUSED, gpointer d)
 { run_edit_op (SPLINE_WINDOW (d), g_action_get_name (G_ACTION (act))); }
 
 static void
-sync_theme_checks (SplineWindow *self)
+on_menu_theme_changed (const SplinePreferences *prefs, gpointer user_data G_GNUC_UNUSED)
 {
-  AdwColorScheme cs = adw_style_manager_get_color_scheme (adw_style_manager_get_default ());
-  self->syncing_theme = TRUE;
-  gtk_toggle_button_set_active (self->theme_follow_btn, cs == ADW_COLOR_SCHEME_DEFAULT);
-  gtk_toggle_button_set_active (self->theme_light_btn, cs == ADW_COLOR_SCHEME_FORCE_LIGHT);
-  gtk_toggle_button_set_active (self->theme_dark_btn, cs == ADW_COLOR_SCHEME_FORCE_DARK);
-  gtk_widget_set_visible (self->theme_follow_check, cs == ADW_COLOR_SCHEME_DEFAULT);
-  gtk_widget_set_visible (self->theme_light_check, cs == ADW_COLOR_SCHEME_FORCE_LIGHT);
-  gtk_widget_set_visible (self->theme_dark_check, cs == ADW_COLOR_SCHEME_FORCE_DARK);
-  self->syncing_theme = FALSE;
-}
-
-static void
-on_theme_toggled (GtkToggleButton *btn, gpointer user_data)
-{
-  SplineWindow *self = g_object_get_data (G_OBJECT (btn), "win");
-  if (self->syncing_theme || !gtk_toggle_button_get_active (btn)) return;
-  AdwColorScheme cs = (AdwColorScheme) GPOINTER_TO_INT (user_data);
-  adw_style_manager_set_color_scheme (adw_style_manager_get_default (), cs);
-  sync_theme_checks (self);
-}
-
-static GtkWidget *
-make_theme_circle (SplineWindow *self, const char *cls, const char *tip,
-                   AdwColorScheme scheme, GtkToggleButton *group, GtkWidget **out_check)
-{
-  GtkWidget *ov = gtk_overlay_new ();
-  GtkWidget *btn = gtk_toggle_button_new ();
-  gtk_widget_add_css_class (btn, "spline-theme-circle");
-  gtk_widget_add_css_class (btn, cls);
-  gtk_widget_set_tooltip_text (btn, tip);
-  if (group) gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (btn), group);
-  g_object_set_data (G_OBJECT (btn), "win", self);
-  g_signal_connect (btn, "toggled", G_CALLBACK (on_theme_toggled), GINT_TO_POINTER (scheme));
-  gtk_overlay_set_child (GTK_OVERLAY (ov), btn);
-
-  GtkWidget *chk = gtk_image_new_from_icon_name ("object-select-symbolic");
-  gtk_image_set_pixel_size (GTK_IMAGE (chk), 12);
-  gtk_widget_add_css_class (chk, "spline-theme-check");
-  gtk_widget_set_halign (chk, GTK_ALIGN_END);
-  gtk_widget_set_valign (chk, GTK_ALIGN_END);
-  gtk_widget_set_can_target (chk, FALSE);
-  gtk_overlay_add_overlay (GTK_OVERLAY (ov), chk);
-  *out_check = chk;
-  if (scheme == ADW_COLOR_SCHEME_DEFAULT) self->theme_follow_btn = GTK_TOGGLE_BUTTON (btn);
-  else if (scheme == ADW_COLOR_SCHEME_FORCE_LIGHT) self->theme_light_btn = GTK_TOGGLE_BUTTON (btn);
-  else self->theme_dark_btn = GTK_TOGGLE_BUTTON (btn);
-  return ov;
+  spline_preferences_apply_theme (prefs);
+  spline_preferences_save (prefs);
 }
 
 static GtkWidget *
@@ -722,7 +738,6 @@ build_primary_menu (SplineWindow *self)
   g_autoptr (GMenu) menu = g_menu_new ();
 
   g_autoptr (GMenu) sec_top = g_menu_new ();
-  g_menu_append (sec_top, "Theme", NULL);
   g_autoptr (GMenuItem) theme_item = g_menu_item_new (NULL, NULL);
   g_menu_item_set_attribute (theme_item, "custom", "s", "theme");
   g_menu_append_item (sec_top, theme_item);
@@ -732,38 +747,63 @@ build_primary_menu (SplineWindow *self)
   g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_top));
 
   g_autoptr (GMenu) sec_file = g_menu_new ();
-  g_menu_append (sec_file, "New from Preset…", "win.new-tab");
-  g_menu_append (sec_file, "Import SVG into Layer…", "win.import-layer");
+  g_menu_append (sec_file, "New Window", "app.new-window");
+  g_menu_append (sec_file, "New Canvas…", "win.new-tab");
   g_menu_append (sec_file, "Save", "win.save");
   g_menu_append (sec_file, "Save As…", "win.save-as");
   g_menu_append (sec_file, "Export PNG…", "win.export-png");
+  g_menu_append (sec_file, "Import SVG into Layer…", "win.import-layer");
   g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_file));
 
-  g_autoptr (GMenu) sec_view = g_menu_new ();
-  g_menu_append (sec_view, "Show Grid", "win.toggle-grid");
-  g_menu_append (sec_view, "Snap to Grid & Objects", "win.toggle-snap");
-  g_menu_append (sec_view, "Canvas Properties…", "win.resize-canvas");
-  g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_view));
+  g_autoptr (GMenu) sec_subs = g_menu_new ();
+
+  g_autoptr (GMenu) edit_sub = g_menu_new ();
+  g_menu_append (edit_sub, "Undo", "win.undo");
+  g_menu_append (edit_sub, "Redo", "win.redo");
+  g_menu_append (edit_sub, "Cut", "win.cut");
+  g_menu_append (edit_sub, "Copy", "win.copy");
+  g_menu_append (edit_sub, "Paste", "win.paste");
+  g_menu_append (edit_sub, "Duplicate", "win.duplicate");
+  g_menu_append (edit_sub, "Delete", "win.delete");
+  g_menu_append (edit_sub, "Select All", "win.select-all");
+  g_menu_append (edit_sub, "Group", "win.group");
+  g_menu_append (edit_sub, "Ungroup", "win.ungroup");
+  g_menu_append (edit_sub, "Convert to Path", "win.to-path");
+  g_menu_append_submenu (sec_subs, "Edit", G_MENU_MODEL (edit_sub));
+
+  g_autoptr (GMenu) canvas_sub = g_menu_new ();
+  g_menu_append (canvas_sub, "Canvas Properties…", "win.resize-canvas");
+  g_menu_append (canvas_sub, "Bring to Front", "win.bring-front");
+  g_menu_append (canvas_sub, "Raise", "win.raise");
+  g_menu_append (canvas_sub, "Lower", "win.lower");
+  g_menu_append (canvas_sub, "Send to Back", "win.send-back");
+  g_menu_append_submenu (sec_subs, "Canvas", G_MENU_MODEL (canvas_sub));
+
+  g_autoptr (GMenu) view_sub = g_menu_new ();
+  g_menu_append (view_sub, "Show Grid", "win.toggle-grid");
+  g_menu_append (view_sub, "Snap to Grid & Objects", "win.toggle-snap");
+  g_menu_append (view_sub, "Floating Toolbar", "win.toggle-toolbar");
+  g_menu_append (view_sub, "Properties & Layers", "win.toggle-sidebar");
+  g_menu_append (view_sub, "Live SVG XML", "win.toggle-xml");
+  g_menu_append (view_sub, "Full Screen", "win.toggle-fullscreen");
+  g_menu_append_submenu (sec_subs, "View", G_MENU_MODEL (view_sub));
+
+  g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_subs));
 
   g_autoptr (GMenu) sec_app = g_menu_new ();
-  g_menu_append (sec_app, "Keyboard Shortcuts", "win.shortcuts");
+  g_menu_append (sec_app, "Preferences", "app.preferences");
+  g_menu_append (sec_app, "Keyboard Shortcuts", "app.shortcuts");
   g_menu_append (sec_app, "About Spline", "app.about");
   g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_app));
 
   GtkWidget *pop = gtk_popover_menu_new_from_model (G_MENU_MODEL (menu));
 
   /* Theme selector custom child */
-  GtkWidget *tbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
-  gtk_widget_set_halign (tbox, GTK_ALIGN_CENTER);
-  gtk_widget_add_css_class (tbox, "spline-theme-selector");
-  GtkWidget *c_follow = make_theme_circle (self, "follow", "Follow System", ADW_COLOR_SCHEME_DEFAULT, NULL, &self->theme_follow_check);
-  GtkWidget *c_light = make_theme_circle (self, "light", "Light", ADW_COLOR_SCHEME_FORCE_LIGHT, self->theme_follow_btn, &self->theme_light_check);
-  GtkWidget *c_dark = make_theme_circle (self, "dark", "Dark", ADW_COLOR_SCHEME_FORCE_DARK, self->theme_follow_btn, &self->theme_dark_check);
-  gtk_box_append (GTK_BOX (tbox), c_follow);
-  gtk_box_append (GTK_BOX (tbox), c_light);
-  gtk_box_append (GTK_BOX (tbox), c_dark);
-  gtk_popover_menu_add_child (GTK_POPOVER_MENU (pop), tbox, "theme");
-  sync_theme_checks (self);
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (prefs) {
+    GtkWidget *tsel = spline_theme_selector_new (prefs, on_menu_theme_changed, self);
+    gtk_popover_menu_add_child (GTK_POPOVER_MENU (pop), tsel, "theme");
+  }
 
   /* Zoom row custom child (just like Paint!) */
   GtkWidget *zrow = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
@@ -895,7 +935,7 @@ build_header_bar (SplineWindow *self)
   self->sidebar_btn = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
   gtk_button_set_icon_name (GTK_BUTTON (self->sidebar_btn), "layers-symbolic");
   gtk_widget_set_tooltip_text (GTK_WIDGET (self->sidebar_btn), "Properties & Layers (Ctrl+L)");
-  gtk_toggle_button_set_active (self->sidebar_btn, TRUE);
+  gtk_toggle_button_set_active (self->sidebar_btn, FALSE);
   g_signal_connect (self->sidebar_btn, "toggled", G_CALLBACK (on_sidebar_btn_toggled), self);
   adw_header_bar_pack_end (ADW_HEADER_BAR (hb), GTK_WIDGET (self->sidebar_btn));
 
@@ -1027,6 +1067,7 @@ on_win_close_resp (GObject *src, GAsyncResult *res, gpointer user_data)
   SplineWindow *self = SPLINE_WINDOW (user_data);
   const char *choice = adw_alert_dialog_choose_finish (ADW_ALERT_DIALOG (src), res);
   if (g_strcmp0 (choice, "discard") == 0) {
+    spline_window_save_window_state (self);
     int n = adw_tab_view_get_n_pages (self->tab_view);
     for (int i = 0; i < n; i++) {
       SplineCanvasPage *pg = SPLINE_CANVAS_PAGE (adw_tab_page_get_child (adw_tab_view_get_nth_page (self->tab_view, i)));
@@ -1046,13 +1087,50 @@ on_win_close_request (GtkWindow *win, gpointer user_data G_GNUC_UNUSED)
     SplineCanvasPage *pg = SPLINE_CANVAS_PAGE (adw_tab_page_get_child (adw_tab_view_get_nth_page (self->tab_view, i)));
     if (spline_document_get_modified (spline_canvas_page_get_document (pg))) { dirty = TRUE; break; }
   }
-  if (!dirty) return FALSE;
+  if (!dirty) {
+    spline_window_save_window_state (self);
+    return FALSE;
+  }
   AdwDialog *dlg = adw_alert_dialog_new ("Discard Unsaved Changes?",
                                          "One or more SVG tabs have unsaved changes.");
   adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (dlg), "cancel", "Cancel", "discard", "Discard All", NULL);
   adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dlg), "discard", ADW_RESPONSE_DESTRUCTIVE);
   adw_alert_dialog_choose (ADW_ALERT_DIALOG (dlg), GTK_WIDGET (self), NULL, on_win_close_resp, self);
   return TRUE;
+}
+
+static gboolean
+on_win_key_pressed (GtkEventControllerKey *ctrl G_GNUC_UNUSED,
+                    guint keyval,
+                    guint keycode G_GNUC_UNUSED,
+                    GdkModifierType state,
+                    gpointer user_data)
+{
+  SplineWindow *self = SPLINE_WINDOW (user_data);
+  GtkWidget *focus = gtk_window_get_focus (GTK_WINDOW (self));
+  if (focus && (GTK_IS_EDITABLE (focus) || GTK_IS_TEXT_VIEW (focus)))
+    return FALSE;
+
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (!prefs) return FALSE;
+  const char *aid = spline_preferences_match_local_keybind (prefs, keyval, state);
+  if (!aid) return FALSE;
+
+  if (g_str_has_prefix (aid, "win.")) {
+    const char *name = aid + 4;
+    if (g_action_map_lookup_action (G_ACTION_MAP (self), name)) {
+      g_action_group_activate_action (G_ACTION_GROUP (self), name, NULL);
+      return TRUE;
+    }
+  } else if (g_str_has_prefix (aid, "app.")) {
+    GtkApplication *app = gtk_window_get_application (GTK_WINDOW (self));
+    const char *name = aid + 4;
+    if (app && g_action_map_lookup_action (G_ACTION_MAP (app), name)) {
+      g_action_group_activate_action (G_ACTION_GROUP (app), name, NULL);
+      return TRUE;
+    }
+  }
+  return FALSE;
 }
 
 static void
@@ -1079,8 +1157,8 @@ spline_window_init (SplineWindow *self)
 
   gtk_window_set_title (GTK_WINDOW (self), SPLINE_APP_NAME);
   gtk_window_set_icon_name (GTK_WINDOW (self), SPLINE_APP_ID);
-  gtk_window_set_default_size (GTK_WINDOW (self), 1320, 840);
-  gtk_widget_set_size_request (GTK_WIDGET (self), 720, 500);
+  gtk_window_set_default_size (GTK_WINDOW (self), SPLINE_DEFAULT_WINDOW_WIDTH, SPLINE_DEFAULT_WINDOW_HEIGHT);
+  gtk_widget_set_size_request (GTK_WIDGET (self), 480, 360);
 
   static const GActionEntry win_actions[] = {
     { "new-tab", act_new_tab, NULL, NULL, NULL, { 0 } },
@@ -1099,9 +1177,23 @@ spline_window_init (SplineWindow *self)
     { "zoom-fit", act_zoom_fit, NULL, NULL, NULL, { 0 } },
     { "toggle-grid", NULL, NULL, "false", act_toggle_grid_state, { 0 } },
     { "toggle-snap", NULL, NULL, "true", act_toggle_snap_state, { 0 } },
+    { "toggle-toolbar", NULL, NULL, "true", act_toggle_toolbar_state, { 0 } },
+    { "toggle-fullscreen", act_toggle_fullscreen, NULL, NULL, NULL, { 0 } },
     { "toggle-sidebar", act_toggle_sidebar, NULL, NULL, NULL, { 0 } },
     { "toggle-xml", act_toggle_xml, NULL, NULL, NULL, { 0 } },
-    { "shortcuts", act_shortcuts, NULL, NULL, NULL, { 0 } },
+    { "tool-select", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-node", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-rect", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-rounded-rect", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-ellipse", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-line", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-polygon", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-star", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-pen", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-pencil", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-text", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-eyedropper", act_set_tool, NULL, NULL, NULL, { 0 } },
+    { "tool-pan", act_set_tool, NULL, NULL, NULL, { 0 } },
     { "undo", act_simple_edit, NULL, NULL, NULL, { 0 } },
     { "redo", act_simple_edit, NULL, NULL, NULL, { 0 } },
     { "cut", act_simple_edit, NULL, NULL, NULL, { 0 } },
@@ -1155,7 +1247,18 @@ spline_window_init (SplineWindow *self)
   g_signal_connect (drop, "drop", G_CALLBACK (on_files_dropped), self);
   gtk_widget_add_controller (GTK_WIDGET (self->tab_overview), GTK_EVENT_CONTROLLER (drop));
 
+  GtkEventController *win_key = gtk_event_controller_key_new ();
+  g_signal_connect (win_key, "key-pressed", G_CALLBACK (on_win_key_pressed), self);
+  gtk_widget_add_controller (GTK_WIDGET (self), win_key);
+
   g_signal_connect (self, "close-request", G_CALLBACK (on_win_close_request), NULL);
+
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (prefs) {
+    GAction *tact = g_action_map_lookup_action (G_ACTION_MAP (self), "toggle-toolbar");
+    if (tact)
+      g_simple_action_set_state (G_SIMPLE_ACTION (tact), g_variant_new_boolean (prefs->show_toolbar));
+  }
 }
 
 SplineWindow *
@@ -1175,7 +1278,25 @@ spline_window_new (AdwApplication *app)
 AdwTabPage *
 spline_window_add_new_tab (SplineWindow *self, SplineDocument *doc)
 {
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (!doc) {
+    double w = prefs ? (double) prefs->default_width : 800.0;
+    double h = prefs ? (double) prefs->default_height : 600.0;
+    const char *bg = (prefs && prefs->default_background) ? prefs->default_background : "transparent";
+    doc = spline_document_new (w, h, bg);
+    if (prefs) {
+      doc->default_style.stroke.width = prefs->default_stroke_width;
+      doc->show_grid = prefs->show_grid_default;
+      doc->snap_to_grid = prefs->snap_to_objects;
+      doc->snap_to_objects = prefs->snap_to_objects;
+    }
+  }
   SplineCanvasPage *page = spline_canvas_page_new (doc);
+  if (prefs) {
+    spline_canvas_page_set_osd_visible (page, prefs->show_toolbar);
+    if (!prefs->fit_canvas_on_startup)
+      spline_canvas_set_zoom (spline_canvas_page_get_canvas (page), 1.0);
+  }
   AdwTabPage *tab = adw_tab_view_append (self->tab_view, GTK_WIDGET (page));
   adw_tab_view_set_selected_page (self->tab_view, tab);
   return tab;
@@ -1185,4 +1306,81 @@ AdwTabView *
 spline_window_get_tab_view (SplineWindow *self)
 {
   return self->tab_view;
+}
+
+void
+spline_window_save_window_state (SplineWindow *self)
+{
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (!prefs) return;
+  gboolean maxed = gtk_window_is_maximized (GTK_WINDOW (self));
+  prefs->last_window_maximized = maxed;
+  if (!maxed) {
+    int w = 0, h = 0;
+    gtk_window_get_default_size (GTK_WINDOW (self), &w, &h);
+    if (w >= 480 && h >= 360) {
+      prefs->last_window_width = w;
+      prefs->last_window_height = h;
+    }
+  }
+  spline_preferences_save (prefs);
+}
+
+void
+spline_window_apply_startup_sizing (SplineWindow *self)
+{
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (!prefs) {
+    gtk_window_set_default_size (GTK_WINDOW (self), SPLINE_DEFAULT_WINDOW_WIDTH, SPLINE_DEFAULT_WINDOW_HEIGHT);
+    return;
+  }
+
+  switch (prefs->startup_window_mode) {
+    case SPLINE_WINDOW_SIZE_REMEMBER:
+      if (prefs->last_window_maximized) {
+        gtk_window_set_default_size (GTK_WINDOW (self),
+                                     prefs->last_window_width >= 480 ? prefs->last_window_width : SPLINE_DEFAULT_WINDOW_WIDTH,
+                                     prefs->last_window_height >= 360 ? prefs->last_window_height : SPLINE_DEFAULT_WINDOW_HEIGHT);
+        gtk_window_maximize (GTK_WINDOW (self));
+      } else if (prefs->last_window_width >= 480 && prefs->last_window_height >= 360) {
+        gtk_window_set_default_size (GTK_WINDOW (self), prefs->last_window_width, prefs->last_window_height);
+      } else {
+        gtk_window_set_default_size (GTK_WINDOW (self), SPLINE_DEFAULT_WINDOW_WIDTH, SPLINE_DEFAULT_WINDOW_HEIGHT);
+      }
+      break;
+    case SPLINE_WINDOW_SIZE_FIT_CANVAS: {
+      SplineCanvasPage *pg = get_active_page (self);
+      SplineDocument *doc = pg ? spline_canvas_page_get_document (pg) : NULL;
+      if (doc) {
+        int w = CLAMP ((int) lround (doc->width + 120.0), 560, 1280);
+        int h = CLAMP ((int) lround (doc->height + 160.0), 420, 880);
+        gtk_window_set_default_size (GTK_WINDOW (self), w, h);
+      } else {
+        gtk_window_set_default_size (GTK_WINDOW (self), SPLINE_DEFAULT_WINDOW_WIDTH, SPLINE_DEFAULT_WINDOW_HEIGHT);
+      }
+      break;
+    }
+    case SPLINE_WINDOW_SIZE_DEFAULT:
+    default:
+      gtk_window_set_default_size (GTK_WINDOW (self), SPLINE_DEFAULT_WINDOW_WIDTH, SPLINE_DEFAULT_WINDOW_HEIGHT);
+      break;
+  }
+}
+
+void
+spline_window_apply_preferences (SplineWindow *self)
+{
+  SplinePreferences *prefs = get_app_prefs (self);
+  if (!prefs) return;
+
+  GAction *tact = g_action_map_lookup_action (G_ACTION_MAP (self), "toggle-toolbar");
+  if (tact)
+    g_simple_action_set_state (G_SIMPLE_ACTION (tact), g_variant_new_boolean (prefs->show_toolbar));
+
+  int n = adw_tab_view_get_n_pages (self->tab_view);
+  for (int i = 0; i < n; i++) {
+    GtkWidget *ch = adw_tab_page_get_child (adw_tab_view_get_nth_page (self->tab_view, i));
+    if (SPLINE_IS_CANVAS_PAGE (ch))
+      spline_canvas_page_set_osd_visible (SPLINE_CANVAS_PAGE (ch), prefs->show_toolbar);
+  }
 }

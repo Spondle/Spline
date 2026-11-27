@@ -29,8 +29,7 @@
 }
 
 .spline-osd-pill togglebutton:checked {
-    background-color: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
-    color: var(--accent-color);
+    background-color: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .spline-osd-pill .spline-shapes-button > button {
@@ -39,8 +38,7 @@
 }
 
 .spline-osd-pill .spline-shapes-button.spline-tool-active > button {
-    background-color: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
-    color: var(--accent-color);
+    background-color: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .spline-osd-pill .spline-shape-tile {
@@ -57,8 +55,15 @@
 
 .spline-osd-pill .spline-size-button > button {
     padding-left: 8px;
-    padding-right: 8px;
+    padding-right: 6px;
     font-variant-numeric: tabular-nums;
+}
+
+.spline-osd-pill .spline-color-button > button {
+    border-radius: 9999px;
+    min-height: 30px;
+    min-width: 34px;
+    padding: 2px 4px;
 }
 
 .spline-coords-hud {
@@ -167,6 +172,25 @@
     background-color: var(--accent-bg-color);
     color: var(--accent-fg-color);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.spline-keycap-label {
+    background-color: color-mix(in srgb, var(--window-fg-color) 9%, transparent);
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 16%, transparent);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+}
+
+.spline-keycap-preview {
+    background-color: color-mix(in srgb, var(--window-fg-color) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 18%, transparent);
+    border-radius: 10px;
+    padding: 12px 20px;
+    font-size: 1.2em;
+    font-weight: 600;
+    min-width: 140px;
 }
 
 .spline-xml-editor {
