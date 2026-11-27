@@ -362,8 +362,6 @@ run_edit_op (SplineWindow *self, const char *op)
       spline_canvas_clear_selection (canvas);
       spline_canvas_page_sync_controls (page);
       spline_window_sync_state (self);
-      g_autofree char *m = g_strdup_printf ("Undid %s", lbl);
-      spline_canvas_page_toast (page, m);
     }
   } else if (g_strcmp0 (op, "redo") == 0) {
     g_autofree char *lbl = spline_document_redo (doc);
@@ -371,8 +369,6 @@ run_edit_op (SplineWindow *self, const char *op)
       spline_canvas_clear_selection (canvas);
       spline_canvas_page_sync_controls (page);
       spline_window_sync_state (self);
-      g_autofree char *m = g_strdup_printf ("Redid %s", lbl);
-      spline_canvas_page_toast (page, m);
     }
   } else if (g_strcmp0 (op, "copy") == 0 || g_strcmp0 (op, "cut") == 0) {
     if (g_hash_table_size (sel) == 0) return;
