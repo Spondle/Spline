@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Spline
+Comment=Vector SVG Editor for GNOME
+Exec=spline %U
+Icon=io.github.spondle.Spline
+Terminal=false
+Type=Application
+Categories=Graphics;VectorGraphics;GTK;
+MimeType=image/svg+xml;
+StartupNotify=true

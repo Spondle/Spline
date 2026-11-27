@@ -1,0 +1,182 @@
+/* Spline - Adwaita-native GNOME SVG Editor styling (matching Paint) */
+
+.spline-workspace {
+    background-color: color-mix(in srgb, var(--window-bg-color) 88%, black 12%);
+}
+
+.spline-osd-pill {
+    background-color: color-mix(in srgb, var(--headerbar-bg-color) 92%, transparent);
+    color: var(--headerbar-fg-color);
+    border-radius: 9999px;
+    padding: 4px 8px;
+    box-shadow:
+        0 2px 10px rgba(0, 0, 0, 0.25),
+        0 0 0 1px color-mix(in srgb, var(--border-color) 65%, transparent);
+}
+
+.spline-osd-pill separator {
+    margin: 4px 2px;
+    min-width: 1px;
+}
+
+.spline-osd-pill button,
+.spline-osd-pill togglebutton,
+.spline-osd-pill menubutton > button {
+    border-radius: 9999px;
+    min-height: 30px;
+    min-width: 30px;
+    padding: 0 4px;
+}
+
+.spline-osd-pill togglebutton:checked {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+    color: var(--accent-color);
+}
+
+.spline-osd-pill .spline-shapes-button > button {
+    padding-left: 6px;
+    padding-right: 4px;
+}
+
+.spline-osd-pill .spline-shapes-button.spline-tool-active > button {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+    color: var(--accent-color);
+}
+
+.spline-osd-pill .spline-shape-tile {
+    min-width: 42px;
+    min-height: 42px;
+    padding: 0;
+    border-radius: 10px;
+}
+
+.spline-osd-pill .spline-shape-tile:checked {
+    background-color: color-mix(in srgb, var(--accent-bg-color) 18%, transparent);
+    color: var(--accent-color);
+}
+
+.spline-osd-pill .spline-size-button > button {
+    padding-left: 8px;
+    padding-right: 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.spline-coords-hud {
+    background-color: color-mix(in srgb, var(--window-bg-color) 84%, transparent);
+    color: var(--window-fg-color);
+    border: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent);
+    border-radius: 9999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.spline-sidebar {
+    background-color: var(--sidebar-bg-color);
+    color: var(--sidebar-fg-color);
+    border-left: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent);
+}
+
+.spline-inspector-box {
+    padding: 10px 12px 18px 12px;
+}
+
+.spline-layer-row {
+    padding: 4px 6px;
+    border-radius: 8px;
+}
+
+.spline-layer-header {
+    font-weight: 600;
+}
+
+.spline-swatch {
+    min-width: 22px;
+    min-height: 22px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 24%, transparent);
+}
+
+.spline-swatch:hover {
+    border-color: var(--accent-bg-color);
+}
+
+.spline-swatch-none {
+    background-image: linear-gradient(
+        135deg,
+        transparent 42%,
+        #e01b24 44%,
+        #e01b24 56%,
+        transparent 58%
+    );
+}
+
+.spline-menu-zoom-row {
+    padding: 4px 8px;
+}
+
+.spline-zoom-label {
+    min-width: 56px;
+    font-variant-numeric: tabular-nums;
+}
+
+.spline-info-grid {
+    padding: 6px;
+}
+
+.spline-dim-label {
+    opacity: 0.7;
+    font-size: 0.9em;
+}
+
+.spline-theme-selector {
+    padding: 8px 12px 4px 12px;
+}
+
+.spline-theme-circle {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-radius: 9999px;
+    border: 1px solid color-mix(in srgb, var(--window-fg-color) 20%, transparent);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.spline-theme-circle.follow {
+    background-image: linear-gradient(to bottom right, #ffffff 49.5%, #1e1e1e 50.5%);
+}
+
+.spline-theme-circle.light {
+    background-color: #ffffff;
+}
+
+.spline-theme-circle.dark {
+    background-color: #202024;
+}
+
+.spline-theme-circle:checked {
+    border: 2px solid var(--accent-bg-color);
+}
+
+.spline-theme-check {
+    min-width: 18px;
+    min-height: 18px;
+    border-radius: 9999px;
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.spline-xml-editor {
+    font-family: monospace;
+    font-size: 10.5pt;
+    padding: 10px;
+}
+
+.spline-compact-btn {
+    min-height: 28px;
+    min-width: 28px;
+    padding: 2px 6px;
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/spondle/Spline">
+    <file>style.css</file>
+    <file>icons/scalable/apps/io.github.spondle.Spline.svg</file>
+    <file>icons/symbolic/apps/io.github.spondle.Spline-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-select-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-node-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-shapes-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-rect-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-rounded-rect-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-ellipse-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-line-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-polygon-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-star-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-pen-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-pencil-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-text-symbolic.svg</file>
+    <file>icons/scalable/actions/tool-eyedropper-symbolic.svg</file>
+    <file>icons/scalable/actions/layers-symbolic.svg</file>
+    <file>icons/scalable/actions/xml-code-symbolic.svg</file>
+  </gresource>
+</gresources>
