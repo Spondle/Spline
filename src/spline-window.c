@@ -293,6 +293,8 @@ on_save_dialog_finish (GObject *src, GAsyncResult *res, gpointer user_data)
 static void
 save_page (SplineWindow *self, SplineCanvasPage *page, gboolean force_as)
 {
+  if (spline_canvas_page_get_xml_mode (page) && !spline_canvas_page_apply_xml (page, FALSE))
+    return;
   SplineDocument *doc = spline_canvas_page_get_document (page);
   GFile *cur_file = spline_document_get_file (doc);
   if (cur_file && !force_as) {
@@ -347,11 +349,108 @@ on_import_layer_finish (GObject *src, GAsyncResult *res, gpointer user_data)
  * Named Actions
  * ============================================================================ */
 
+static gboolean
+handle_text_edit_op (GtkWidget *widget, const char *op)
+{
+  if (!widget || !op) return FALSE;
+
+  if (GTK_IS_TEXT_VIEW (widget)) {
+    GtkTextBuffer *buf = gtk_text_view_get_buffer (GTK_TEXT_VIEW (widget));
+    GdkClipboard *cb = gtk_widget_get_clipboard (widget);
+    gboolean editable = gtk_text_view_get_editable (GTK_TEXT_VIEW (widget));
+
+    if (g_strcmp0 (op, "undo") == 0) {
+      if (editable && gtk_text_buffer_get_can_undo (buf))
+        gtk_text_buffer_undo (buf);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "redo") == 0) {
+      if (editable && gtk_text_buffer_get_can_redo (buf))
+        gtk_text_buffer_redo (buf);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "cut") == 0) {
+      gtk_text_buffer_cut_clipboard (buf, cb, editable);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "copy") == 0) {
+      gtk_text_buffer_copy_clipboard (buf, cb);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "paste") == 0) {
+      gtk_text_buffer_paste_clipboard (buf, cb, NULL, editable);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "delete") == 0) {
+      if (editable)
+        gtk_text_buffer_delete_selection (buf, TRUE, TRUE);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "select-all") == 0) {
+      GtkTextIter s, e;
+      gtk_text_buffer_get_bounds (buf, &s, &e);
+      gtk_text_buffer_select_range (buf, &s, &e);
+      return TRUE;
+    }
+    return FALSE;
+  }
+
+  if (GTK_IS_EDITABLE (widget)) {
+    GtkEditable *ed = GTK_EDITABLE (widget);
+    GtkEditable *del = gtk_editable_get_delegate (ed);
+    GtkWidget *target = (del && GTK_IS_WIDGET (del)) ? GTK_WIDGET (del) : widget;
+
+    if (g_strcmp0 (op, "undo") == 0) {
+      gtk_widget_activate_action (target, "text.undo", NULL);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "redo") == 0) {
+      gtk_widget_activate_action (target, "text.redo", NULL);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "cut") == 0) {
+      gtk_widget_activate_action (target, "clipboard.cut", NULL);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "copy") == 0) {
+      gtk_widget_activate_action (target, "clipboard.copy", NULL);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "paste") == 0) {
+      gtk_widget_activate_action (target, "clipboard.paste", NULL);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "delete") == 0) {
+      gtk_editable_delete_selection (ed);
+      return TRUE;
+    }
+    if (g_strcmp0 (op, "select-all") == 0) {
+      gtk_editable_select_region (ed, 0, -1);
+      return TRUE;
+    }
+    return FALSE;
+  }
+
+  return FALSE;
+}
+
 static void
 run_edit_op (SplineWindow *self, const char *op)
 {
   SplineCanvasPage *page = get_active_page (self);
   if (!page) return;
+
+  GtkWidget *focus = gtk_window_get_focus (GTK_WINDOW (self));
+  if (focus && (GTK_IS_TEXT_VIEW (focus) || GTK_IS_EDITABLE (focus))) {
+    if (handle_text_edit_op (focus, op))
+      return;
+    if (spline_canvas_page_get_xml_mode (page))
+      return;
+  } else if (spline_canvas_page_get_xml_mode (page)) {
+    handle_text_edit_op (GTK_WIDGET (spline_canvas_page_get_xml_view (page)), op);
+    return;
+  }
+
   SplineCanvas *canvas = spline_canvas_page_get_canvas (page);
   SplineDocument *doc = spline_canvas_page_get_document (page);
   GHashTable *sel = spline_canvas_get_selection (canvas);
@@ -567,7 +666,10 @@ static void act_export_png (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_U
 {
   SplineWindow *self = SPLINE_WINDOW (d);
   SplineCanvasPage *page = get_active_page (self);
-  if (page) spline_dialog_export_png (GTK_WIDGET (self), spline_canvas_page_get_document (page), on_exported_cb, self);
+  if (!page) return;
+  if (spline_canvas_page_get_xml_mode (page) && !spline_canvas_page_apply_xml (page, FALSE))
+    return;
+  spline_dialog_export_png (GTK_WIDGET (self), spline_canvas_page_get_document (page), on_exported_cb, self);
 }
 
 static void act_resize_canvas (GSimpleAction *a G_GNUC_UNUSED, GVariant *p G_GNUC_UNUSED, gpointer d)

@@ -329,10 +329,9 @@ on_copy_xml_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
   spline_canvas_page_toast (self, "SVG source copied to clipboard");
 }
 
-static void
-on_apply_xml_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
+gboolean
+spline_canvas_page_apply_xml (SplineCanvasPage *self, gboolean exit_xml_mode)
 {
-  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
   GtkTextIter s, e;
   gtk_text_buffer_get_bounds (self->xml_buffer, &s, &e);
   g_autofree char *txt = gtk_text_buffer_get_text (self->xml_buffer, &s, &e, FALSE);
@@ -342,7 +341,7 @@ on_apply_xml_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
     g_autofree char *msg = g_strdup_printf ("Invalid SVG XML: %s", err ? err->message : "Parse error");
     adw_banner_set_title (self->xml_banner, msg);
     adw_banner_set_revealed (self->xml_banner, TRUE);
-    return;
+    return FALSE;
   }
   adw_banner_set_revealed (self->xml_banner, FALSE);
   ndoc->show_grid = self->doc->show_grid;
@@ -352,9 +351,18 @@ on_apply_xml_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
   ndoc->modified = TRUE;
 
   spline_canvas_page_set_document (self, ndoc, FALSE);
-  spline_canvas_page_set_xml_mode (self, FALSE);
-  spline_canvas_page_toast (self, "Applied XML changes to canvas");
+  if (exit_xml_mode) {
+    spline_canvas_page_set_xml_mode (self, FALSE);
+    spline_canvas_page_toast (self, "Applied XML changes to canvas");
+  }
   g_signal_emit (self, signals[SIG_STATE_CHANGED], 0);
+  return TRUE;
+}
+
+static void
+on_apply_xml_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
+{
+  spline_canvas_page_apply_xml (SPLINE_CANVAS_PAGE (user_data), TRUE);
 }
 
 static GtkWidget *
@@ -663,6 +671,7 @@ spline_canvas_page_init (SplineCanvasPage *self)
   gtk_widget_add_css_class (GTK_WIDGET (self->xml_view), "spline-xml-editor");
   gtk_text_view_set_monospace (self->xml_view, TRUE);
   self->xml_buffer = gtk_text_view_get_buffer (self->xml_view);
+  gtk_text_buffer_set_enable_undo (self->xml_buffer, TRUE);
   gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (xscroll), GTK_WIDGET (self->xml_view));
   gtk_box_append (GTK_BOX (xml_box), xscroll);
   gtk_stack_add_named (self->center_stack, xml_box, "xml");
@@ -749,10 +758,14 @@ spline_canvas_page_set_xml_mode (SplineCanvasPage *self, gboolean xml_mode)
   if (xml_mode && self->doc) {
     adw_banner_set_revealed (self->xml_banner, FALSE);
     g_autofree char *xml = spline_io_export_svg (self->doc);
+    gtk_text_buffer_begin_irreversible_action (self->xml_buffer);
     gtk_text_buffer_set_text (self->xml_buffer, xml, -1);
+    gtk_text_buffer_end_irreversible_action (self->xml_buffer);
     gtk_stack_set_visible_child_name (self->center_stack, "xml");
+    gtk_widget_grab_focus (GTK_WIDGET (self->xml_view));
   } else {
     gtk_stack_set_visible_child_name (self->center_stack, "canvas");
+    gtk_widget_grab_focus (GTK_WIDGET (self->canvas));
   }
 }
 
@@ -760,6 +773,12 @@ gboolean
 spline_canvas_page_get_xml_mode (SplineCanvasPage *self)
 {
   return self->xml_mode;
+}
+
+GtkTextView *
+spline_canvas_page_get_xml_view (SplineCanvasPage *self)
+{
+  return self->xml_view;
 }
 
 void

@@ -19,6 +19,8 @@ void              spline_canvas_page_set_osd_visible (SplineCanvasPage *self, gb
 gboolean          spline_canvas_page_get_osd_visible (SplineCanvasPage *self);
 void              spline_canvas_page_set_xml_mode (SplineCanvasPage *self, gboolean xml_mode);
 gboolean          spline_canvas_page_get_xml_mode (SplineCanvasPage *self);
+GtkTextView *     spline_canvas_page_get_xml_view (SplineCanvasPage *self);
+gboolean          spline_canvas_page_apply_xml (SplineCanvasPage *self, gboolean exit_xml_mode);
 
 void              spline_canvas_page_sync_controls (SplineCanvasPage *self);
 void              spline_canvas_page_toast (SplineCanvasPage *self, const char *msg);
