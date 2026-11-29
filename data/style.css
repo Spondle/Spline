@@ -51,14 +51,6 @@
     padding: 0 10px;
 }
 
-.spline-preset-btn {
-    min-width: 26px;
-    min-height: 26px;
-    padding: 0 6px;
-    border-radius: 8px;
-    font-variant-numeric: tabular-nums;
-}
-
 .spline-osd-pill togglebutton:checked {
     background-color: color-mix(in srgb, currentColor 15%, transparent);
 }

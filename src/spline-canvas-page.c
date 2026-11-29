@@ -45,11 +45,10 @@ struct _SplineCanvasPage {
   SplineToolId last_shape_tool;
 
   /* Shapes popover & sub-pills */
-  GtkWidget *poly_pop_sides_spin;
   GtkWidget *poly_bar;
   GtkWidget *poly_sides_lbl;
   GtkWidget *poly_sides_spin;
-  GtkWidget *poly_star_btn;
+  GtkWidget *poly_sep;
   GtkWidget *poly_inner_lbl;
   GtkWidget *poly_inner_spin;
 
@@ -250,15 +249,12 @@ on_shape_tile_toggled (GtkToggleButton *btn, gpointer user_data)
 }
 
 static void
-on_poly_sides_apply (SplineCanvasPage *self, int sides, gboolean force_poly_tool)
+on_poly_spin_changed (GtkSpinButton *spin, gpointer user_data)
 {
-  sides = CLAMP (sides, 3, 24);
-  SplineToolId tid = spline_canvas_get_active_tool (self->canvas);
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  if (self->syncing) return;
+  int sides = CLAMP (gtk_spin_button_get_value_as_int (spin), 3, 24);
   SplineElement *single = find_single_selected_element (self);
-
-  if (force_poly_tool && tid != SPLINE_TOOL_POLYGON && tid != SPLINE_TOOL_STAR)
-    spline_canvas_set_active_tool (self->canvas, SPLINE_TOOL_POLYGON);
-
   gboolean use_star = (single && single->type == SPLINE_ELEM_POLYGON)
                           ? single->data.poly.is_star
                           : (spline_canvas_get_active_tool (self->canvas) == SPLINE_TOOL_STAR);
@@ -269,44 +265,6 @@ on_poly_sides_apply (SplineCanvasPage *self, int sides, gboolean force_poly_tool
     spline_document_push_undo (self->doc, "Polygon Sides", "osd-poly");
     single->data.poly.sides = sides;
     self->doc->modified = TRUE;
-  }
-  spline_canvas_page_sync_controls (self);
-  gtk_widget_queue_draw (GTK_WIDGET (self->canvas));
-  g_signal_emit (self, signals[SIG_STATE_CHANGED], 0);
-}
-
-static void
-on_poly_preset_clicked (GtkButton *btn, gpointer user_data)
-{
-  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
-  int sides = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (btn), "poly-sides"));
-  gboolean from_pop = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (btn), "from-popover"));
-  if (from_pop)
-    gtk_popover_popdown (GTK_POPOVER (self->shapes_popover));
-  on_poly_sides_apply (self, sides, from_pop);
-}
-
-static void
-on_poly_spin_changed (GtkSpinButton *spin, gpointer user_data)
-{
-  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
-  if (self->syncing) return;
-  on_poly_sides_apply (self, gtk_spin_button_get_value_as_int (spin), FALSE);
-}
-
-static void
-on_poly_star_toggled (GtkToggleButton *btn, gpointer user_data)
-{
-  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
-  if (self->syncing) return;
-  gboolean star = gtk_toggle_button_get_active (btn);
-  SplineElement *single = find_single_selected_element (self);
-  if (single && single->type == SPLINE_ELEM_POLYGON && self->doc) {
-    spline_document_push_undo (self->doc, "Toggle Star Mode", "osd-poly");
-    single->data.poly.is_star = star;
-    self->doc->modified = TRUE;
-  } else {
-    spline_canvas_set_active_tool (self->canvas, star ? SPLINE_TOOL_STAR : SPLINE_TOOL_POLYGON);
   }
   spline_canvas_page_sync_controls (self);
   gtk_widget_queue_draw (GTK_WIDGET (self->canvas));
@@ -597,21 +555,28 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_menu_button_set_child (GTK_MENU_BUTTON (self->shapes_btn), sbox);
 
   self->shapes_popover = gtk_popover_new ();
+  gtk_popover_set_position (GTK_POPOVER (self->shapes_popover), GTK_POS_TOP);
   GtkWidget *sbox_pop = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
-  gtk_widget_set_margin_top (sbox_pop, 8);
-  gtk_widget_set_margin_bottom (sbox_pop, 8);
-  gtk_widget_set_margin_start (sbox_pop, 8);
-  gtk_widget_set_margin_end (sbox_pop, 8);
+  gtk_widget_set_margin_top (sbox_pop, 10);
+  gtk_widget_set_margin_bottom (sbox_pop, 10);
+  gtk_widget_set_margin_start (sbox_pop, 10);
+  gtk_widget_set_margin_end (sbox_pop, 10);
+
+  GtkWidget *sheading = gtk_label_new ("Shapes");
+  gtk_widget_add_css_class (sheading, "heading");
+  gtk_widget_set_halign (sheading, GTK_ALIGN_START);
+  gtk_box_append (GTK_BOX (sbox_pop), sheading);
 
   GtkWidget *sgrid = gtk_grid_new ();
   gtk_widget_set_halign (sgrid, GTK_ALIGN_CENTER);
-  gtk_grid_set_row_spacing (GTK_GRID (sgrid), 4);
-  gtk_grid_set_column_spacing (GTK_GRID (sgrid), 4);
+  gtk_grid_set_row_spacing (GTK_GRID (sgrid), 6);
+  gtk_grid_set_column_spacing (GTK_GRID (sgrid), 6);
 
   GtkToggleButton *tile_anchor = NULL;
   for (int i = 0; i < 6; i++) {
     const SplineToolSpec *sp = spline_canvas_get_tool_spec (SHAPE_TOOL_IDS[i]);
     GtkWidget *tile = gtk_toggle_button_new ();
+    gtk_widget_add_css_class (tile, "flat");
     gtk_widget_add_css_class (tile, "spline-shape-tile");
     gtk_button_set_icon_name (GTK_BUTTON (tile), sp->icon_name);
     g_autofree char *tip = g_strdup_printf ("%s (%s)", sp->label, sp->shortcut);
@@ -624,34 +589,6 @@ build_osd_toolbar (SplineCanvasPage *self)
     gtk_grid_attach (GTK_GRID (sgrid), tile, i % 3, i / 3, 1, 1);
   }
   gtk_box_append (GTK_BOX (sbox_pop), sgrid);
-  gtk_box_append (GTK_BOX (sbox_pop), gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
-
-  GtkWidget *ps_row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
-  GtkWidget *ps_lbl = gtk_label_new ("Sides");
-  gtk_widget_add_css_class (ps_lbl, "spline-dim-label");
-  gtk_box_append (GTK_BOX (ps_row), ps_lbl);
-  static const int POLY_PRESETS[] = { 3, 4, 5, 6, 8 };
-  static const char *const POLY_TIPS[] = {
-    "Triangle (3 sides)", "Diamond (4 sides)", "Pentagon (5 sides)",
-    "Hexagon (6 sides)", "Octagon (8 sides)"
-  };
-  for (gsize i = 0; i < G_N_ELEMENTS (POLY_PRESETS); i++) {
-    g_autofree char *lbl = g_strdup_printf ("%d", POLY_PRESETS[i]);
-    GtkWidget *pb = gtk_button_new_with_label (lbl);
-    gtk_widget_add_css_class (pb, "flat");
-    gtk_widget_add_css_class (pb, "spline-preset-btn");
-    gtk_widget_set_tooltip_text (pb, POLY_TIPS[i]);
-    g_object_set_data (G_OBJECT (pb), "poly-sides", GINT_TO_POINTER (POLY_PRESETS[i]));
-    g_object_set_data (G_OBJECT (pb), "from-popover", GINT_TO_POINTER (1));
-    g_signal_connect (pb, "clicked", G_CALLBACK (on_poly_preset_clicked), self);
-    gtk_box_append (GTK_BOX (ps_row), pb);
-  }
-  self->poly_pop_sides_spin = gtk_spin_button_new_with_range (3.0, 24.0, 1.0);
-  gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_pop_sides_spin), 6.0);
-  gtk_widget_set_tooltip_text (self->poly_pop_sides_spin, "Polygon / Star Sides (3–24)");
-  g_signal_connect (self->poly_pop_sides_spin, "value-changed", G_CALLBACK (on_poly_spin_changed), self);
-  gtk_box_append (GTK_BOX (ps_row), self->poly_pop_sides_spin);
-  gtk_box_append (GTK_BOX (sbox_pop), ps_row);
 
   gtk_popover_set_child (GTK_POPOVER (self->shapes_popover), sbox_pop);
   gtk_menu_button_set_popover (GTK_MENU_BUTTON (self->shapes_btn), self->shapes_popover);
@@ -689,6 +626,7 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_menu_button_set_child (GTK_MENU_BUTTON (self->color_btn), self->color_swatch_preview);
 
   self->color_popover = gtk_popover_new ();
+  gtk_popover_set_position (GTK_POPOVER (self->color_popover), GTK_POS_TOP);
   GtkWidget *cbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
   gtk_widget_set_margin_top (cbox, 8);
   gtk_widget_set_margin_bottom (cbox, 8);
@@ -766,6 +704,7 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_widget_add_css_class (self->width_btn, "spline-size-button");
   gtk_widget_set_tooltip_text (self->width_btn, "Stroke Width");
   self->width_popover = gtk_popover_new ();
+  gtk_popover_set_position (GTK_POPOVER (self->width_popover), GTK_POS_TOP);
   GtkWidget *wbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
   gtk_widget_set_margin_top (wbox, 8);
   gtk_widget_set_margin_bottom (wbox, 8);
@@ -796,37 +735,20 @@ build_poly_bar (SplineCanvasPage *self)
   gtk_widget_set_margin_bottom (bar, 68);
   gtk_widget_set_visible (bar, FALSE);
 
-  static const int PRESETS[] = { 3, 4, 5, 6, 8 };
-  static const char *const TIPS[] = { "Triangle", "Diamond", "Pentagon", "Hexagon", "Octagon" };
-  for (gsize i = 0; i < G_N_ELEMENTS (PRESETS); i++) {
-    g_autofree char *lbl = g_strdup_printf ("%d", PRESETS[i]);
-    GtkWidget *pb = gtk_button_new_with_label (lbl);
-    gtk_widget_add_css_class (pb, "flat");
-    gtk_widget_add_css_class (pb, "spline-preset-btn");
-    gtk_widget_set_tooltip_text (pb, TIPS[i]);
-    g_object_set_data (G_OBJECT (pb), "poly-sides", GINT_TO_POINTER (PRESETS[i]));
-    g_object_set_data (G_OBJECT (pb), "from-popover", GINT_TO_POINTER (0));
-    g_signal_connect (pb, "clicked", G_CALLBACK (on_poly_preset_clicked), self);
-    gtk_box_append (GTK_BOX (bar), pb);
-  }
-
   self->poly_sides_lbl = gtk_label_new ("Sides");
   gtk_widget_add_css_class (self->poly_sides_lbl, "spline-dim-label");
   gtk_box_append (GTK_BOX (bar), self->poly_sides_lbl);
 
   self->poly_sides_spin = gtk_spin_button_new_with_range (3.0, 24.0, 1.0);
+  gtk_editable_set_width_chars (GTK_EDITABLE (self->poly_sides_spin), 2);
   gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_sides_spin), 6.0);
   gtk_widget_set_tooltip_text (self->poly_sides_spin, "Number of Sides / Points (3–24)");
   g_signal_connect (self->poly_sides_spin, "value-changed", G_CALLBACK (on_poly_spin_changed), self);
   gtk_box_append (GTK_BOX (bar), self->poly_sides_spin);
 
-  gtk_box_append (GTK_BOX (bar), gtk_separator_new (GTK_ORIENTATION_VERTICAL));
-
-  self->poly_star_btn = gtk_toggle_button_new_with_label ("Star");
-  gtk_widget_add_css_class (self->poly_star_btn, "flat");
-  gtk_widget_set_tooltip_text (self->poly_star_btn, "Toggle Star Mode");
-  g_signal_connect (self->poly_star_btn, "toggled", G_CALLBACK (on_poly_star_toggled), self);
-  gtk_box_append (GTK_BOX (bar), self->poly_star_btn);
+  self->poly_sep = gtk_separator_new (GTK_ORIENTATION_VERTICAL);
+  gtk_widget_set_visible (self->poly_sep, FALSE);
+  gtk_box_append (GTK_BOX (bar), self->poly_sep);
 
   self->poly_inner_lbl = gtk_label_new ("Inner");
   gtk_widget_add_css_class (self->poly_inner_lbl, "spline-dim-label");
@@ -834,6 +756,7 @@ build_poly_bar (SplineCanvasPage *self)
   gtk_box_append (GTK_BOX (bar), self->poly_inner_lbl);
 
   self->poly_inner_spin = gtk_spin_button_new_with_range (0.15, 0.90, 0.05);
+  gtk_editable_set_width_chars (GTK_EDITABLE (self->poly_inner_spin), 4);
   gtk_spin_button_set_digits (GTK_SPIN_BUTTON (self->poly_inner_spin), 2);
   gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_inner_spin), 0.45);
   gtk_widget_set_tooltip_text (self->poly_inner_spin, "Star Inner Radius Ratio");
@@ -1123,13 +1046,6 @@ sync_sub_bars (SplineCanvasPage *self)
   gtk_widget_set_visible (self->text_bar, show_text);
   gtk_widget_set_visible (self->poly_bar, show_poly);
 
-  int pop_sides = (single && single->type == SPLINE_ELEM_POLYGON)
-                      ? single->data.poly.sides
-                      : ((tid == SPLINE_TOOL_STAR) ? spline_canvas_get_star_points (self->canvas)
-                                                   : spline_canvas_get_poly_sides (self->canvas));
-  if (self->poly_pop_sides_spin)
-    gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_pop_sides_spin), (double) pop_sides);
-
   if (show_poly) {
     gboolean is_star = (single && single->type == SPLINE_ELEM_POLYGON)
                            ? single->data.poly.is_star
@@ -1144,7 +1060,7 @@ sync_sub_bars (SplineCanvasPage *self)
 
     gtk_label_set_text (GTK_LABEL (self->poly_sides_lbl), is_star ? "Points" : "Sides");
     gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_sides_spin), (double) sides);
-    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->poly_star_btn), is_star);
+    gtk_widget_set_visible (self->poly_sep, is_star);
     gtk_widget_set_visible (self->poly_inner_lbl, is_star);
     gtk_widget_set_visible (self->poly_inner_spin, is_star);
     gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_inner_spin), inner);
