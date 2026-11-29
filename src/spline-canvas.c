@@ -95,7 +95,25 @@ struct _SplineCanvas {
   double pointer_sx, pointer_sy;
   double drag_start_sx, drag_start_sy;
   double pan_last_sx, pan_last_sy;
+  gboolean pinch_active;
+  gboolean pinch_is_touchpad;
+  gboolean pinch_zoom_unlocked;
   double pinch_base_zoom;
+  double pinch_unlock_scale;
+  double pinch_doc_x, pinch_doc_y;
+  double pinch_anchor_x, pinch_anchor_y;
+
+  /* Tool creation defaults */
+  int default_poly_sides;
+  int default_star_points;
+  double default_star_inner;
+  char *default_font_family;
+  double default_font_size;
+  gboolean default_text_bold;
+  gboolean default_text_italic;
+  SplineTextAlign default_text_align;
+  gboolean default_text_outline;
+  gboolean default_text_fill;
 
   DragMode drag_mode;
   SplinePoint start_doc;
@@ -425,8 +443,9 @@ on_drag_begin (GtkGestureDrag *gesture, double sx, double sy, gpointer user_data
       el = spline_element_new (SPLINE_ELEM_POLYGON, id);
       el->data.poly.cx = sxp; el->data.poly.cy = syp;
       el->data.poly.rx = 1.0; el->data.poly.ry = 1.0;
-      el->data.poly.sides = 5;
       el->data.poly.is_star = (self->active_tool == SPLINE_TOOL_STAR);
+      el->data.poly.sides = el->data.poly.is_star ? self->default_star_points : self->default_poly_sides;
+      el->data.poly.inner_ratio = self->default_star_inner;
     }
     spline_style_clear (&el->style);
     spline_style_copy (&self->doc->default_style, &el->style);
@@ -468,11 +487,21 @@ on_drag_begin (GtkGestureDrag *gesture, double sx, double sy, gpointer user_data
     SplineElement *el = spline_element_new (SPLINE_ELEM_TEXT, id);
     spline_style_clear (&el->style);
     spline_style_copy (&self->doc->default_style, &el->style);
-    el->style.stroke.enabled = FALSE;
-    if (el->style.fill.kind == SPLINE_FILL_NONE)
-      el->style.fill.kind = SPLINE_FILL_SOLID;
+    el->style.stroke.enabled = self->default_text_outline;
+    if (self->default_text_fill) {
+      if (el->style.fill.kind == SPLINE_FILL_NONE)
+        el->style.fill.kind = SPLINE_FILL_SOLID;
+    } else {
+      el->style.fill.kind = SPLINE_FILL_NONE;
+    }
     el->data.text.x = tx;
-    el->data.text.y = ty + 20.0;
+    el->data.text.y = ty + MAX (12.0, self->default_font_size * 0.8);
+    g_free (el->data.text.font_family);
+    el->data.text.font_family = g_strdup (self->default_font_family ? self->default_font_family : "Cantarell");
+    el->data.text.font_size = self->default_font_size;
+    el->data.text.bold = self->default_text_bold;
+    el->data.text.italic = self->default_text_italic;
+    el->data.text.align = self->default_text_align;
     spline_document_add_element (self->doc, el, NULL);
     spline_canvas_select_single (self, el->id);
     spline_canvas_emit_document_changed (self);
@@ -809,6 +838,25 @@ on_drag_end (GtkGestureDrag *gesture, double ox, double oy, gpointer user_data)
 }
 
 static void
+on_drag_cancel (GtkGesture *g G_GNUC_UNUSED, GdkEventSequence *seq G_GNUC_UNUSED, gpointer user_data)
+{
+  SplineCanvas *self = SPLINE_CANVAS (user_data);
+  if (self->drag_mode == DRAG_CREATE_SHAPE && self->creating_el) {
+    SplineRect b = spline_element_local_bbox (self->creating_el);
+    if (b.w < 5.0 && b.h < 5.0) {
+      g_free (spline_document_undo (self->doc));
+      spline_canvas_clear_selection (self);
+    }
+    self->creating_el = NULL;
+  }
+  clear_overlays_transient (self);
+  self->drag_mode = DRAG_NONE;
+  self->pushed_history = FALSE;
+  self->node_pushed = FALSE;
+  gtk_widget_queue_draw (GTK_WIDGET (self));
+}
+
+static void
 on_mid_begin (GtkGestureDrag *g G_GNUC_UNUSED, double sx, double sy, gpointer user_data)
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
@@ -1040,22 +1088,103 @@ on_scroll (GtkEventControllerScroll *ctrl, double dx, double dy, gpointer user_d
 }
 
 static void
-on_pinch_begin (GtkGesture *g G_GNUC_UNUSED, GdkEventSequence *seq G_GNUC_UNUSED, gpointer user_data)
+on_pinch_begin (GtkGesture *gesture, GdkEventSequence *seq, gpointer user_data)
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
+  gtk_gesture_set_state (gesture, GTK_EVENT_SEQUENCE_CLAIMED);
+  self->pinch_active = TRUE;
   self->pinch_base_zoom = self->viewport.zoom;
+  self->pinch_zoom_unlocked = FALSE;
+  self->pinch_unlock_scale = 1.0;
+
+  GdkEvent *ev = gtk_gesture_get_last_event (gesture, seq);
+  self->pinch_is_touchpad = (ev && gdk_event_get_event_type (ev) == GDK_TOUCHPAD_PINCH);
+
+  double ax = 0.0, ay = 0.0;
+  if (!self->pinch_is_touchpad && gtk_gesture_get_bounding_box_center (gesture, &ax, &ay)) {
+    /* Touch midpoint already populated */
+  } else if (self->has_pointer) {
+    ax = self->pointer_sx;
+    ay = self->pointer_sy;
+  } else {
+    ax = gtk_widget_get_width (GTK_WIDGET (self)) * 0.5;
+    ay = gtk_widget_get_height (GTK_WIDGET (self)) * 0.5;
+  }
+  self->pinch_anchor_x = ax;
+  self->pinch_anchor_y = ay;
+  spline_viewport_screen_to_doc (&self->viewport, ax, ay, &self->pinch_doc_x, &self->pinch_doc_y);
 }
 
 static void
-on_pinch_scale (GtkGestureZoom *g G_GNUC_UNUSED, double scale, gpointer user_data)
+on_pinch_update (GtkGesture *gesture, GdkEventSequence *seq, gpointer user_data)
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
-  double cx = gtk_widget_get_width (GTK_WIDGET (self)) * 0.5;
-  double cy = gtk_widget_get_height (GTK_WIDGET (self)) * 0.5;
-  spline_viewport_zoom_at (&self->viewport, self->pinch_base_zoom * scale, cx, cy);
+  if (!self->pinch_active || !gtk_gesture_is_recognized (gesture))
+    return;
+  GdkEvent *ev = gtk_gesture_get_last_event (gesture, seq);
+  if (!ev) return;
+
+  if (self->pinch_is_touchpad && gdk_event_get_event_type (ev) == GDK_TOUCHPAD_PINCH) {
+    double tdx = 0.0, tdy = 0.0;
+    gdk_touchpad_event_get_deltas (ev, &tdx, &tdy);
+    self->pinch_anchor_x += tdx;
+    self->pinch_anchor_y += tdy;
+  } else if (!self->pinch_is_touchpad && gdk_event_get_event_type (ev) == GDK_TOUCH_UPDATE) {
+    double ax, ay;
+    if (gtk_gesture_get_bounding_box_center (gesture, &ax, &ay)) {
+      self->pinch_anchor_x = ax;
+      self->pinch_anchor_y = ay;
+    }
+  } else {
+    return;
+  }
+
+  self->viewport.pan_x = self->pinch_anchor_x - self->pinch_doc_x * self->viewport.zoom;
+  self->viewport.pan_y = self->pinch_anchor_y - self->pinch_doc_y * self->viewport.zoom;
   clamp_viewport (self);
-  g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
   gtk_widget_queue_draw (GTK_WIDGET (self));
+}
+
+static void
+on_pinch_scale (GtkGestureZoom *gesture, double scale, gpointer user_data)
+{
+  SplineCanvas *self = SPLINE_CANVAS (user_data);
+  if (!self->pinch_active)
+    return;
+
+  if (!self->pinch_is_touchpad) {
+    double ax, ay;
+    if (gtk_gesture_get_bounding_box_center (GTK_GESTURE (gesture), &ax, &ay)) {
+      self->pinch_anchor_x = ax;
+      self->pinch_anchor_y = ay;
+    }
+  }
+
+  if (!self->pinch_zoom_unlocked && fabs (scale - 1.0) >= 0.08) {
+    self->pinch_zoom_unlocked = TRUE;
+    self->pinch_unlock_scale = MAX (0.1, scale);
+  }
+
+  double target_zoom = self->pinch_zoom_unlocked
+                           ? CLAMP (self->pinch_base_zoom * (scale / self->pinch_unlock_scale), 0.1, 16.0)
+                           : self->pinch_base_zoom;
+  self->viewport.zoom = target_zoom;
+  self->viewport.pan_x = self->pinch_anchor_x - self->pinch_doc_x * target_zoom;
+  self->viewport.pan_y = self->pinch_anchor_y - self->pinch_doc_y * target_zoom;
+  clamp_viewport (self);
+  if (self->pinch_zoom_unlocked)
+    g_signal_emit (self, signals[SIG_ZOOM_CHANGED], 0, self->viewport.zoom);
+  gtk_widget_queue_draw (GTK_WIDGET (self));
+}
+
+static void
+on_pinch_end (GtkGesture *gesture G_GNUC_UNUSED,
+              GdkEventSequence *seq G_GNUC_UNUSED,
+              gpointer user_data)
+{
+  SplineCanvas *self = SPLINE_CANVAS (user_data);
+  self->pinch_active = FALSE;
+  self->pinch_zoom_unlocked = FALSE;
 }
 
 static gboolean
@@ -1204,6 +1333,7 @@ spline_canvas_finalize (GObject *object)
   g_clear_pointer (&self->overlay, spline_overlay_free);
   g_clear_pointer (&self->sel_origs, g_ptr_array_unref);
   g_free (self->editing_text_id);
+  g_free (self->default_font_family);
   G_OBJECT_CLASS (spline_canvas_parent_class)->finalize (object);
 }
 
@@ -1242,6 +1372,14 @@ spline_canvas_init (SplineCanvas *self)
   self->sel_origs = g_ptr_array_new_with_free_func (sel_orig_free);
   self->active_tool = SPLINE_TOOL_SELECT;
 
+  self->default_poly_sides = 6;
+  self->default_star_points = 5;
+  self->default_star_inner = 0.45;
+  self->default_font_family = g_strdup ("Cantarell");
+  self->default_font_size = 28.0;
+  self->default_text_align = SPLINE_TEXT_LEFT;
+  self->default_text_fill = TRUE;
+
   gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (self), on_draw, self, NULL);
   g_signal_connect (self, "resize", G_CALLBACK (on_canvas_resize), self);
 
@@ -1250,6 +1388,7 @@ spline_canvas_init (SplineCanvas *self)
   g_signal_connect (drag, "drag-begin", G_CALLBACK (on_drag_begin), self);
   g_signal_connect (drag, "drag-update", G_CALLBACK (on_drag_update), self);
   g_signal_connect (drag, "drag-end", G_CALLBACK (on_drag_end), self);
+  g_signal_connect (drag, "cancel", G_CALLBACK (on_drag_cancel), self);
   gtk_widget_add_controller (GTK_WIDGET (self), GTK_EVENT_CONTROLLER (drag));
 
   GtkGesture *mid = gtk_gesture_drag_new ();
@@ -1274,8 +1413,12 @@ spline_canvas_init (SplineCanvas *self)
   gtk_widget_add_controller (GTK_WIDGET (self), scroll);
 
   GtkGesture *pinch = gtk_gesture_zoom_new ();
+  gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (pinch), GTK_PHASE_CAPTURE);
   g_signal_connect (pinch, "begin", G_CALLBACK (on_pinch_begin), self);
   g_signal_connect (pinch, "scale-changed", G_CALLBACK (on_pinch_scale), self);
+  g_signal_connect (pinch, "update", G_CALLBACK (on_pinch_update), self);
+  g_signal_connect (pinch, "end", G_CALLBACK (on_pinch_end), self);
+  g_signal_connect (pinch, "cancel", G_CALLBACK (on_pinch_end), self);
   gtk_widget_add_controller (GTK_WIDGET (self), GTK_EVENT_CONTROLLER (pinch));
 
   GtkEventController *key = gtk_event_controller_key_new ();
@@ -1470,6 +1613,83 @@ spline_canvas_open_text_popover (SplineCanvas *self, SplineElement *el)
   gtk_popover_set_pointing_to (GTK_POPOVER (self->text_popover), &rect);
   gtk_popover_popup (GTK_POPOVER (self->text_popover));
   gtk_widget_grab_focus (self->text_entry);
+}
+
+void
+spline_canvas_set_poly_sides (SplineCanvas *self, int sides)
+{
+  self->default_poly_sides = CLAMP (sides, 3, 24);
+}
+
+int
+spline_canvas_get_poly_sides (SplineCanvas *self)
+{
+  return self->default_poly_sides;
+}
+
+void
+spline_canvas_set_star_points (SplineCanvas *self, int points)
+{
+  self->default_star_points = CLAMP (points, 3, 24);
+}
+
+int
+spline_canvas_get_star_points (SplineCanvas *self)
+{
+  return self->default_star_points;
+}
+
+void
+spline_canvas_set_star_inner (SplineCanvas *self, double ratio)
+{
+  self->default_star_inner = CLAMP (ratio, 0.15, 0.90);
+}
+
+double
+spline_canvas_get_star_inner (SplineCanvas *self)
+{
+  return self->default_star_inner;
+}
+
+void
+spline_canvas_set_text_defaults (SplineCanvas *self,
+                                 const char *font_family,
+                                 double font_size,
+                                 gboolean bold,
+                                 gboolean italic,
+                                 SplineTextAlign align,
+                                 gboolean outline,
+                                 gboolean fill)
+{
+  if (font_family && *font_family) {
+    g_free (self->default_font_family);
+    self->default_font_family = g_strdup (font_family);
+  }
+  self->default_font_size = CLAMP (font_size, 6.0, 256.0);
+  self->default_text_bold = bold;
+  self->default_text_italic = italic;
+  self->default_text_align = align;
+  self->default_text_outline = outline;
+  self->default_text_fill = fill;
+}
+
+void
+spline_canvas_get_text_defaults (SplineCanvas *self,
+                                 const char **font_family,
+                                 double *font_size,
+                                 gboolean *bold,
+                                 gboolean *italic,
+                                 SplineTextAlign *align,
+                                 gboolean *outline,
+                                 gboolean *fill)
+{
+  if (font_family) *font_family = self->default_font_family;
+  if (font_size) *font_size = self->default_font_size;
+  if (bold) *bold = self->default_text_bold;
+  if (italic) *italic = self->default_text_italic;
+  if (align) *align = self->default_text_align;
+  if (outline) *outline = self->default_text_outline;
+  if (fill) *fill = self->default_text_fill;
 }
 
 void

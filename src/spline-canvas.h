@@ -37,6 +37,30 @@ void              spline_canvas_select_single (SplineCanvas *self, const char *i
 void              spline_canvas_clear_selection (SplineCanvas *self);
 void              spline_canvas_open_text_popover (SplineCanvas *self, SplineElement *el);
 
+void              spline_canvas_set_poly_sides (SplineCanvas *self, int sides);
+int               spline_canvas_get_poly_sides (SplineCanvas *self);
+void              spline_canvas_set_star_points (SplineCanvas *self, int points);
+int               spline_canvas_get_star_points (SplineCanvas *self);
+void              spline_canvas_set_star_inner (SplineCanvas *self, double ratio);
+double            spline_canvas_get_star_inner (SplineCanvas *self);
+
+void              spline_canvas_set_text_defaults (SplineCanvas *self,
+                                                   const char *font_family,
+                                                   double font_size,
+                                                   gboolean bold,
+                                                   gboolean italic,
+                                                   SplineTextAlign align,
+                                                   gboolean outline,
+                                                   gboolean fill);
+void              spline_canvas_get_text_defaults (SplineCanvas *self,
+                                                   const char **font_family,
+                                                   double *font_size,
+                                                   gboolean *bold,
+                                                   gboolean *italic,
+                                                   SplineTextAlign *align,
+                                                   gboolean *outline,
+                                                   gboolean *fill);
+
 void              spline_canvas_emit_document_changed (SplineCanvas *self);
 
 G_END_DECLS

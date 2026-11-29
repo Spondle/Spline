@@ -44,6 +44,25 @@ struct _SplineCanvasPage {
   GtkWidget *shape_tiles[6]; /* rect, rrect, ellipse, line, poly, star */
   SplineToolId last_shape_tool;
 
+  /* Shapes popover & sub-pills */
+  GtkWidget *poly_pop_sides_spin;
+  GtkWidget *poly_bar;
+  GtkWidget *poly_sides_lbl;
+  GtkWidget *poly_sides_spin;
+  GtkWidget *poly_star_btn;
+  GtkWidget *poly_inner_lbl;
+  GtkWidget *poly_inner_spin;
+
+  GtkWidget *text_bar;
+  GtkWidget *text_font_btn;
+  GtkWidget *text_size_spin;
+  GtkWidget *text_bold_btn;
+  GtkWidget *text_italic_btn;
+  GtkWidget *text_align_btns[3];
+  GtkWidget *text_outline_btn;
+  GtkWidget *text_bg_fill_btn;
+  GtkWidget *text_edit_btn;
+
   /* XML editor */
   AdwBanner *xml_banner;
   GtkTextView *xml_view;
@@ -66,6 +85,19 @@ static gboolean
 is_shape_tool (SplineToolId id)
 {
   return id >= SPLINE_TOOL_RECT && id <= SPLINE_TOOL_STAR;
+}
+
+static SplineElement *
+find_single_selected_element (SplineCanvasPage *self)
+{
+  if (!self->doc || !self->canvas) return NULL;
+  GHashTable *sel = spline_canvas_get_selection (self->canvas);
+  if (!sel || g_hash_table_size (sel) != 1) return NULL;
+  GHashTableIter it; gpointer k;
+  g_hash_table_iter_init (&it, sel);
+  if (g_hash_table_iter_next (&it, &k, NULL))
+    return spline_document_find_element (self->doc, (const char *) k);
+  return NULL;
 }
 
 static void
@@ -215,6 +247,152 @@ on_shape_tile_toggled (GtkToggleButton *btn, gpointer user_data)
   self->last_shape_tool = tid;
   gtk_popover_popdown (GTK_POPOVER (self->shapes_popover));
   spline_canvas_set_active_tool (self->canvas, tid);
+}
+
+static void
+on_poly_sides_apply (SplineCanvasPage *self, int sides, gboolean force_poly_tool)
+{
+  sides = CLAMP (sides, 3, 24);
+  SplineToolId tid = spline_canvas_get_active_tool (self->canvas);
+  SplineElement *single = find_single_selected_element (self);
+
+  if (force_poly_tool && tid != SPLINE_TOOL_POLYGON && tid != SPLINE_TOOL_STAR)
+    spline_canvas_set_active_tool (self->canvas, SPLINE_TOOL_POLYGON);
+
+  gboolean use_star = (single && single->type == SPLINE_ELEM_POLYGON)
+                          ? single->data.poly.is_star
+                          : (spline_canvas_get_active_tool (self->canvas) == SPLINE_TOOL_STAR);
+  if (use_star) spline_canvas_set_star_points (self->canvas, sides);
+  else spline_canvas_set_poly_sides (self->canvas, sides);
+
+  if (single && single->type == SPLINE_ELEM_POLYGON && self->doc) {
+    spline_document_push_undo (self->doc, "Polygon Sides", "osd-poly");
+    single->data.poly.sides = sides;
+    self->doc->modified = TRUE;
+  }
+  spline_canvas_page_sync_controls (self);
+  gtk_widget_queue_draw (GTK_WIDGET (self->canvas));
+  g_signal_emit (self, signals[SIG_STATE_CHANGED], 0);
+}
+
+static void
+on_poly_preset_clicked (GtkButton *btn, gpointer user_data)
+{
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  int sides = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (btn), "poly-sides"));
+  gboolean from_pop = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (btn), "from-popover"));
+  if (from_pop)
+    gtk_popover_popdown (GTK_POPOVER (self->shapes_popover));
+  on_poly_sides_apply (self, sides, from_pop);
+}
+
+static void
+on_poly_spin_changed (GtkSpinButton *spin, gpointer user_data)
+{
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  if (self->syncing) return;
+  on_poly_sides_apply (self, gtk_spin_button_get_value_as_int (spin), FALSE);
+}
+
+static void
+on_poly_star_toggled (GtkToggleButton *btn, gpointer user_data)
+{
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  if (self->syncing) return;
+  gboolean star = gtk_toggle_button_get_active (btn);
+  SplineElement *single = find_single_selected_element (self);
+  if (single && single->type == SPLINE_ELEM_POLYGON && self->doc) {
+    spline_document_push_undo (self->doc, "Toggle Star Mode", "osd-poly");
+    single->data.poly.is_star = star;
+    self->doc->modified = TRUE;
+  } else {
+    spline_canvas_set_active_tool (self->canvas, star ? SPLINE_TOOL_STAR : SPLINE_TOOL_POLYGON);
+  }
+  spline_canvas_page_sync_controls (self);
+  gtk_widget_queue_draw (GTK_WIDGET (self->canvas));
+  g_signal_emit (self, signals[SIG_STATE_CHANGED], 0);
+}
+
+static void
+on_poly_inner_changed (GtkSpinButton *spin, gpointer user_data)
+{
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  if (self->syncing) return;
+  double ratio = gtk_spin_button_get_value (spin);
+  spline_canvas_set_star_inner (self->canvas, ratio);
+  SplineElement *single = find_single_selected_element (self);
+  if (single && single->type == SPLINE_ELEM_POLYGON && self->doc) {
+    spline_document_push_undo (self->doc, "Star Inner Ratio", "osd-poly");
+    single->data.poly.inner_ratio = ratio;
+    self->doc->modified = TRUE;
+  }
+  spline_canvas_page_sync_controls (self);
+  gtk_widget_queue_draw (GTK_WIDGET (self->canvas));
+  g_signal_emit (self, signals[SIG_STATE_CHANGED], 0);
+}
+
+static void
+apply_text_bar_options (SplineCanvasPage *self)
+{
+  if (self->syncing || !self->canvas) return;
+
+  PangoFontDescription *desc = gtk_font_dialog_button_get_font_desc (GTK_FONT_DIALOG_BUTTON (self->text_font_btn));
+  const char *family = (desc && pango_font_description_get_family (desc))
+                           ? pango_font_description_get_family (desc)
+                           : "Cantarell";
+  double fsize = gtk_spin_button_get_value (GTK_SPIN_BUTTON (self->text_size_spin));
+  gboolean bold = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (self->text_bold_btn));
+  gboolean italic = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (self->text_italic_btn));
+  SplineTextAlign align = SPLINE_TEXT_LEFT;
+  for (int i = 0; i < 3; i++) {
+    if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (self->text_align_btns[i]))) {
+      align = (SplineTextAlign) i;
+      break;
+    }
+  }
+  gboolean outline = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (self->text_outline_btn));
+  gboolean fill = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (self->text_bg_fill_btn));
+
+  spline_canvas_set_text_defaults (self->canvas, family, fsize, bold, italic, align, outline, fill);
+
+  SplineElement *single = find_single_selected_element (self);
+  if (single && single->type == SPLINE_ELEM_TEXT && self->doc) {
+    spline_document_push_undo (self->doc, "Text Options", "osd-text");
+    g_free (single->data.text.font_family);
+    single->data.text.font_family = g_strdup (family);
+    single->data.text.font_size = fsize;
+    single->data.text.bold = bold;
+    single->data.text.italic = italic;
+    single->data.text.align = align;
+    single->style.stroke.enabled = outline;
+    if (outline && single->style.stroke.width <= 0.0)
+      single->style.stroke.width = 1.5;
+    single->style.fill.kind = fill ? SPLINE_FILL_SOLID : SPLINE_FILL_NONE;
+    self->doc->modified = TRUE;
+  }
+  spline_canvas_page_sync_controls (self);
+  gtk_widget_queue_draw (GTK_WIDGET (self->canvas));
+  g_signal_emit (self, signals[SIG_STATE_CHANGED], 0);
+}
+
+static void on_text_font_cb (GObject *o G_GNUC_UNUSED, GParamSpec *p G_GNUC_UNUSED, gpointer d) { apply_text_bar_options (SPLINE_CANVAS_PAGE (d)); }
+static void on_text_spin_cb (GtkSpinButton *s G_GNUC_UNUSED, gpointer d) { apply_text_bar_options (SPLINE_CANVAS_PAGE (d)); }
+static void on_text_btn_cb (GtkToggleButton *b G_GNUC_UNUSED, gpointer d) { apply_text_bar_options (SPLINE_CANVAS_PAGE (d)); }
+
+static void
+on_text_align_cb (GtkToggleButton *b, gpointer user_data)
+{
+  if (!gtk_toggle_button_get_active (b)) return;
+  apply_text_bar_options (SPLINE_CANVAS_PAGE (user_data));
+}
+
+static void
+on_text_edit_btn_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
+{
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  SplineElement *single = find_single_selected_element (self);
+  if (single && single->type == SPLINE_ELEM_TEXT)
+    spline_canvas_open_text_popover (self->canvas, single);
 }
 
 static void
@@ -419,13 +597,16 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_menu_button_set_child (GTK_MENU_BUTTON (self->shapes_btn), sbox);
 
   self->shapes_popover = gtk_popover_new ();
+  GtkWidget *sbox_pop = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
+  gtk_widget_set_margin_top (sbox_pop, 8);
+  gtk_widget_set_margin_bottom (sbox_pop, 8);
+  gtk_widget_set_margin_start (sbox_pop, 8);
+  gtk_widget_set_margin_end (sbox_pop, 8);
+
   GtkWidget *sgrid = gtk_grid_new ();
+  gtk_widget_set_halign (sgrid, GTK_ALIGN_CENTER);
   gtk_grid_set_row_spacing (GTK_GRID (sgrid), 4);
   gtk_grid_set_column_spacing (GTK_GRID (sgrid), 4);
-  gtk_widget_set_margin_top (sgrid, 6);
-  gtk_widget_set_margin_bottom (sgrid, 6);
-  gtk_widget_set_margin_start (sgrid, 6);
-  gtk_widget_set_margin_end (sgrid, 6);
 
   GtkToggleButton *tile_anchor = NULL;
   for (int i = 0; i < 6; i++) {
@@ -442,7 +623,37 @@ build_osd_toolbar (SplineCanvasPage *self)
     self->shape_tiles[i] = tile;
     gtk_grid_attach (GTK_GRID (sgrid), tile, i % 3, i / 3, 1, 1);
   }
-  gtk_popover_set_child (GTK_POPOVER (self->shapes_popover), sgrid);
+  gtk_box_append (GTK_BOX (sbox_pop), sgrid);
+  gtk_box_append (GTK_BOX (sbox_pop), gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
+
+  GtkWidget *ps_row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+  GtkWidget *ps_lbl = gtk_label_new ("Sides");
+  gtk_widget_add_css_class (ps_lbl, "spline-dim-label");
+  gtk_box_append (GTK_BOX (ps_row), ps_lbl);
+  static const int POLY_PRESETS[] = { 3, 4, 5, 6, 8 };
+  static const char *const POLY_TIPS[] = {
+    "Triangle (3 sides)", "Diamond (4 sides)", "Pentagon (5 sides)",
+    "Hexagon (6 sides)", "Octagon (8 sides)"
+  };
+  for (gsize i = 0; i < G_N_ELEMENTS (POLY_PRESETS); i++) {
+    g_autofree char *lbl = g_strdup_printf ("%d", POLY_PRESETS[i]);
+    GtkWidget *pb = gtk_button_new_with_label (lbl);
+    gtk_widget_add_css_class (pb, "flat");
+    gtk_widget_add_css_class (pb, "spline-preset-btn");
+    gtk_widget_set_tooltip_text (pb, POLY_TIPS[i]);
+    g_object_set_data (G_OBJECT (pb), "poly-sides", GINT_TO_POINTER (POLY_PRESETS[i]));
+    g_object_set_data (G_OBJECT (pb), "from-popover", GINT_TO_POINTER (1));
+    g_signal_connect (pb, "clicked", G_CALLBACK (on_poly_preset_clicked), self);
+    gtk_box_append (GTK_BOX (ps_row), pb);
+  }
+  self->poly_pop_sides_spin = gtk_spin_button_new_with_range (3.0, 24.0, 1.0);
+  gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_pop_sides_spin), 6.0);
+  gtk_widget_set_tooltip_text (self->poly_pop_sides_spin, "Polygon / Star Sides (3–24)");
+  g_signal_connect (self->poly_pop_sides_spin, "value-changed", G_CALLBACK (on_poly_spin_changed), self);
+  gtk_box_append (GTK_BOX (ps_row), self->poly_pop_sides_spin);
+  gtk_box_append (GTK_BOX (sbox_pop), ps_row);
+
+  gtk_popover_set_child (GTK_POPOVER (self->shapes_popover), sbox_pop);
   gtk_menu_button_set_popover (GTK_MENU_BUTTON (self->shapes_btn), self->shapes_popover);
   gtk_box_append (GTK_BOX (pill), self->shapes_btn);
 
@@ -574,6 +785,160 @@ build_osd_toolbar (SplineCanvasPage *self)
   return pill;
 }
 
+static GtkWidget *
+build_poly_bar (SplineCanvasPage *self)
+{
+  GtkWidget *bar = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+  gtk_widget_add_css_class (bar, "spline-osd-pill");
+  gtk_widget_add_css_class (bar, "spline-sub-pill");
+  gtk_widget_set_halign (bar, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign (bar, GTK_ALIGN_END);
+  gtk_widget_set_margin_bottom (bar, 68);
+  gtk_widget_set_visible (bar, FALSE);
+
+  static const int PRESETS[] = { 3, 4, 5, 6, 8 };
+  static const char *const TIPS[] = { "Triangle", "Diamond", "Pentagon", "Hexagon", "Octagon" };
+  for (gsize i = 0; i < G_N_ELEMENTS (PRESETS); i++) {
+    g_autofree char *lbl = g_strdup_printf ("%d", PRESETS[i]);
+    GtkWidget *pb = gtk_button_new_with_label (lbl);
+    gtk_widget_add_css_class (pb, "flat");
+    gtk_widget_add_css_class (pb, "spline-preset-btn");
+    gtk_widget_set_tooltip_text (pb, TIPS[i]);
+    g_object_set_data (G_OBJECT (pb), "poly-sides", GINT_TO_POINTER (PRESETS[i]));
+    g_object_set_data (G_OBJECT (pb), "from-popover", GINT_TO_POINTER (0));
+    g_signal_connect (pb, "clicked", G_CALLBACK (on_poly_preset_clicked), self);
+    gtk_box_append (GTK_BOX (bar), pb);
+  }
+
+  self->poly_sides_lbl = gtk_label_new ("Sides");
+  gtk_widget_add_css_class (self->poly_sides_lbl, "spline-dim-label");
+  gtk_box_append (GTK_BOX (bar), self->poly_sides_lbl);
+
+  self->poly_sides_spin = gtk_spin_button_new_with_range (3.0, 24.0, 1.0);
+  gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_sides_spin), 6.0);
+  gtk_widget_set_tooltip_text (self->poly_sides_spin, "Number of Sides / Points (3–24)");
+  g_signal_connect (self->poly_sides_spin, "value-changed", G_CALLBACK (on_poly_spin_changed), self);
+  gtk_box_append (GTK_BOX (bar), self->poly_sides_spin);
+
+  gtk_box_append (GTK_BOX (bar), gtk_separator_new (GTK_ORIENTATION_VERTICAL));
+
+  self->poly_star_btn = gtk_toggle_button_new_with_label ("Star");
+  gtk_widget_add_css_class (self->poly_star_btn, "flat");
+  gtk_widget_set_tooltip_text (self->poly_star_btn, "Toggle Star Mode");
+  g_signal_connect (self->poly_star_btn, "toggled", G_CALLBACK (on_poly_star_toggled), self);
+  gtk_box_append (GTK_BOX (bar), self->poly_star_btn);
+
+  self->poly_inner_lbl = gtk_label_new ("Inner");
+  gtk_widget_add_css_class (self->poly_inner_lbl, "spline-dim-label");
+  gtk_widget_set_visible (self->poly_inner_lbl, FALSE);
+  gtk_box_append (GTK_BOX (bar), self->poly_inner_lbl);
+
+  self->poly_inner_spin = gtk_spin_button_new_with_range (0.15, 0.90, 0.05);
+  gtk_spin_button_set_digits (GTK_SPIN_BUTTON (self->poly_inner_spin), 2);
+  gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_inner_spin), 0.45);
+  gtk_widget_set_tooltip_text (self->poly_inner_spin, "Star Inner Radius Ratio");
+  gtk_widget_set_visible (self->poly_inner_spin, FALSE);
+  g_signal_connect (self->poly_inner_spin, "value-changed", G_CALLBACK (on_poly_inner_changed), self);
+  gtk_box_append (GTK_BOX (bar), self->poly_inner_spin);
+
+  return bar;
+}
+
+static GtkWidget *
+build_text_bar (SplineCanvasPage *self)
+{
+  GtkWidget *bar = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+  gtk_widget_add_css_class (bar, "spline-osd-pill");
+  gtk_widget_add_css_class (bar, "spline-sub-pill");
+  gtk_widget_set_halign (bar, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign (bar, GTK_ALIGN_END);
+  gtk_widget_set_margin_bottom (bar, 68);
+  gtk_widget_set_visible (bar, FALSE);
+
+  GtkFontDialog *fd = gtk_font_dialog_new ();
+  self->text_font_btn = gtk_font_dialog_button_new (fd);
+  gtk_font_dialog_button_set_level (GTK_FONT_DIALOG_BUTTON (self->text_font_btn), GTK_FONT_LEVEL_FAMILY);
+  gtk_font_dialog_button_set_use_font (GTK_FONT_DIALOG_BUTTON (self->text_font_btn), FALSE);
+  PangoFontDescription *init_desc = pango_font_description_new ();
+  pango_font_description_set_family (init_desc, "Cantarell");
+  gtk_font_dialog_button_set_font_desc (GTK_FONT_DIALOG_BUTTON (self->text_font_btn), init_desc);
+  pango_font_description_free (init_desc);
+  gtk_widget_set_tooltip_text (self->text_font_btn, "Font Family");
+  g_signal_connect (self->text_font_btn, "notify::font-desc", G_CALLBACK (on_text_font_cb), self);
+  gtk_box_append (GTK_BOX (bar), self->text_font_btn);
+
+  self->text_size_spin = gtk_spin_button_new_with_range (6.0, 256.0, 2.0);
+  gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->text_size_spin), 28.0);
+  gtk_widget_set_tooltip_text (self->text_size_spin, "Font Size (px)");
+  g_signal_connect (self->text_size_spin, "value-changed", G_CALLBACK (on_text_spin_cb), self);
+  gtk_box_append (GTK_BOX (bar), self->text_size_spin);
+
+  self->text_bold_btn = gtk_toggle_button_new ();
+  GtkWidget *blbl = gtk_label_new (NULL);
+  gtk_label_set_markup (GTK_LABEL (blbl), "<b>B</b>");
+  gtk_button_set_child (GTK_BUTTON (self->text_bold_btn), blbl);
+  gtk_widget_add_css_class (self->text_bold_btn, "flat");
+  gtk_widget_set_tooltip_text (self->text_bold_btn, "Bold");
+  g_signal_connect (self->text_bold_btn, "toggled", G_CALLBACK (on_text_btn_cb), self);
+  gtk_box_append (GTK_BOX (bar), self->text_bold_btn);
+
+  self->text_italic_btn = gtk_toggle_button_new ();
+  GtkWidget *ilbl = gtk_label_new (NULL);
+  gtk_label_set_markup (GTK_LABEL (ilbl), "<i>I</i>");
+  gtk_button_set_child (GTK_BUTTON (self->text_italic_btn), ilbl);
+  gtk_widget_add_css_class (self->text_italic_btn, "flat");
+  gtk_widget_set_tooltip_text (self->text_italic_btn, "Italic");
+  g_signal_connect (self->text_italic_btn, "toggled", G_CALLBACK (on_text_btn_cb), self);
+  gtk_box_append (GTK_BOX (bar), self->text_italic_btn);
+
+  static const char *const ALIGN_ICONS[3] = {
+    "format-justify-left-symbolic",
+    "format-justify-center-symbolic",
+    "format-justify-right-symbolic",
+  };
+  static const char *const ALIGN_TIPS[3] = { "Align Left", "Align Center", "Align Right" };
+  GtkToggleButton *first_align = NULL;
+  for (int i = 0; i < 3; i++) {
+    GtkWidget *abtn = gtk_toggle_button_new ();
+    gtk_button_set_icon_name (GTK_BUTTON (abtn), ALIGN_ICONS[i]);
+    gtk_widget_add_css_class (abtn, "flat");
+    gtk_widget_set_tooltip_text (abtn, ALIGN_TIPS[i]);
+    if (!first_align) {
+      first_align = GTK_TOGGLE_BUTTON (abtn);
+      gtk_toggle_button_set_active (first_align, TRUE);
+    } else {
+      gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (abtn), first_align);
+    }
+    g_signal_connect (abtn, "toggled", G_CALLBACK (on_text_align_cb), self);
+    gtk_box_append (GTK_BOX (bar), abtn);
+    self->text_align_btns[i] = abtn;
+  }
+
+  gtk_box_append (GTK_BOX (bar), gtk_separator_new (GTK_ORIENTATION_VERTICAL));
+
+  self->text_outline_btn = gtk_toggle_button_new_with_label ("Outline");
+  gtk_widget_add_css_class (self->text_outline_btn, "flat");
+  gtk_widget_set_tooltip_text (self->text_outline_btn, "Stroke Text Outline");
+  g_signal_connect (self->text_outline_btn, "toggled", G_CALLBACK (on_text_btn_cb), self);
+  gtk_box_append (GTK_BOX (bar), self->text_outline_btn);
+
+  self->text_bg_fill_btn = gtk_toggle_button_new_with_label ("Fill");
+  gtk_widget_add_css_class (self->text_bg_fill_btn, "flat");
+  gtk_widget_set_tooltip_text (self->text_bg_fill_btn, "Fill Text");
+  gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->text_bg_fill_btn), TRUE);
+  g_signal_connect (self->text_bg_fill_btn, "toggled", G_CALLBACK (on_text_btn_cb), self);
+  gtk_box_append (GTK_BOX (bar), self->text_bg_fill_btn);
+
+  self->text_edit_btn = gtk_button_new_from_icon_name ("document-edit-symbolic");
+  gtk_widget_add_css_class (self->text_edit_btn, "flat");
+  gtk_widget_set_tooltip_text (self->text_edit_btn, "Edit Text Content");
+  gtk_widget_set_visible (self->text_edit_btn, FALSE);
+  g_signal_connect (self->text_edit_btn, "clicked", G_CALLBACK (on_text_edit_btn_clicked), self);
+  gtk_box_append (GTK_BOX (bar), self->text_edit_btn);
+
+  return bar;
+}
+
 static void
 spline_canvas_page_finalize (GObject *object)
 {
@@ -635,6 +1000,10 @@ spline_canvas_page_init (SplineCanvasPage *self)
 
   self->osd_pill = build_osd_toolbar (self);
   gtk_overlay_add_overlay (overlay, self->osd_pill);
+  self->poly_bar = build_poly_bar (self);
+  gtk_overlay_add_overlay (overlay, self->poly_bar);
+  self->text_bar = build_text_bar (self);
+  gtk_overlay_add_overlay (overlay, self->text_bar);
   gtk_stack_add_named (self->center_stack, GTK_WIDGET (overlay), "canvas");
 
   /* XML Source editor page */
@@ -738,11 +1107,94 @@ spline_canvas_page_get_sidebar_visible (SplineCanvasPage *self)
   return adw_overlay_split_view_get_show_sidebar (self->split_view);
 }
 
+static void
+sync_sub_bars (SplineCanvasPage *self)
+{
+  if (!self->canvas || !self->osd_pill) return;
+  gboolean osd_vis = gtk_widget_get_visible (self->osd_pill);
+  SplineToolId tid = spline_canvas_get_active_tool (self->canvas);
+  SplineElement *single = find_single_selected_element (self);
+
+  gboolean show_text = osd_vis && ((tid == SPLINE_TOOL_TEXT) || (single && single->type == SPLINE_ELEM_TEXT));
+  gboolean show_poly = osd_vis && !show_text &&
+                       ((tid == SPLINE_TOOL_POLYGON) || (tid == SPLINE_TOOL_STAR) ||
+                        (single && single->type == SPLINE_ELEM_POLYGON));
+
+  gtk_widget_set_visible (self->text_bar, show_text);
+  gtk_widget_set_visible (self->poly_bar, show_poly);
+
+  int pop_sides = (single && single->type == SPLINE_ELEM_POLYGON)
+                      ? single->data.poly.sides
+                      : ((tid == SPLINE_TOOL_STAR) ? spline_canvas_get_star_points (self->canvas)
+                                                   : spline_canvas_get_poly_sides (self->canvas));
+  if (self->poly_pop_sides_spin)
+    gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_pop_sides_spin), (double) pop_sides);
+
+  if (show_poly) {
+    gboolean is_star = (single && single->type == SPLINE_ELEM_POLYGON)
+                           ? single->data.poly.is_star
+                           : (tid == SPLINE_TOOL_STAR);
+    int sides = (single && single->type == SPLINE_ELEM_POLYGON)
+                    ? single->data.poly.sides
+                    : (is_star ? spline_canvas_get_star_points (self->canvas)
+                               : spline_canvas_get_poly_sides (self->canvas));
+    double inner = (single && single->type == SPLINE_ELEM_POLYGON)
+                       ? single->data.poly.inner_ratio
+                       : spline_canvas_get_star_inner (self->canvas);
+
+    gtk_label_set_text (GTK_LABEL (self->poly_sides_lbl), is_star ? "Points" : "Sides");
+    gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_sides_spin), (double) sides);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->poly_star_btn), is_star);
+    gtk_widget_set_visible (self->poly_inner_lbl, is_star);
+    gtk_widget_set_visible (self->poly_inner_spin, is_star);
+    gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->poly_inner_spin), inner);
+  }
+
+  if (show_text) {
+    const char *family = "Cantarell";
+    double fsize = 28.0;
+    gboolean bold = FALSE, italic = FALSE, outline = FALSE, fill = TRUE;
+    SplineTextAlign align = SPLINE_TEXT_LEFT;
+
+    if (single && single->type == SPLINE_ELEM_TEXT) {
+      family = single->data.text.font_family ? single->data.text.font_family : "Cantarell";
+      fsize = single->data.text.font_size;
+      bold = single->data.text.bold;
+      italic = single->data.text.italic;
+      align = single->data.text.align;
+      outline = single->style.stroke.enabled;
+      fill = (single->style.fill.kind != SPLINE_FILL_NONE);
+    } else {
+      spline_canvas_get_text_defaults (self->canvas, &family, &fsize, &bold, &italic, &align, &outline, &fill);
+      if (!family) family = "Cantarell";
+    }
+
+    PangoFontDescription *cur_desc = gtk_font_dialog_button_get_font_desc (GTK_FONT_DIALOG_BUTTON (self->text_font_btn));
+    const char *cur_fam = cur_desc ? pango_font_description_get_family (cur_desc) : NULL;
+    if (g_strcmp0 (cur_fam, family) != 0) {
+      PangoFontDescription *nd = pango_font_description_new ();
+      pango_font_description_set_family (nd, family);
+      gtk_font_dialog_button_set_font_desc (GTK_FONT_DIALOG_BUTTON (self->text_font_btn), nd);
+      pango_font_description_free (nd);
+    }
+    gtk_spin_button_set_value (GTK_SPIN_BUTTON (self->text_size_spin), fsize);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->text_bold_btn), bold);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->text_italic_btn), italic);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->text_align_btns[CLAMP ((int) align, 0, 2)]), TRUE);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->text_outline_btn), outline);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->text_bg_fill_btn), fill);
+    gtk_widget_set_visible (self->text_edit_btn, single && single->type == SPLINE_ELEM_TEXT);
+  }
+}
+
 void
 spline_canvas_page_set_osd_visible (SplineCanvasPage *self, gboolean visible)
 {
   if (self->osd_pill)
     gtk_widget_set_visible (self->osd_pill, visible);
+  self->syncing = TRUE;
+  sync_sub_bars (self);
+  self->syncing = FALSE;
 }
 
 gboolean
@@ -827,6 +1279,7 @@ spline_canvas_page_sync_controls (SplineCanvasPage *self)
   gtk_range_set_value (GTK_RANGE (self->width_scale), sw);
 
   gtk_widget_queue_draw (self->color_swatch_preview);
+  sync_sub_bars (self);
   self->syncing = FALSE;
 }
 

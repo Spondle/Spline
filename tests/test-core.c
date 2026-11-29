@@ -76,6 +76,19 @@ test_document_and_history (void)
   r3->data.poly.sides = 5; r3->data.poly.is_star = TRUE;
   spline_document_add_element (doc, r3, NULL);
 
+  static const int test_sides[] = { 3, 4, 5, 6, 8 };
+  for (gsize i = 0; i < G_N_ELEMENTS (test_sides); i++) {
+    SplineElement *poly = spline_element_new (SPLINE_ELEM_POLYGON, "tp");
+    poly->data.poly.sides = test_sides[i];
+    poly->data.poly.is_star = FALSE;
+    g_autoptr (GArray) v = spline_polygon_compute_vertices (poly);
+    g_assert_cmpuint (v->len, ==, (guint) test_sides[i]);
+    poly->data.poly.is_star = TRUE;
+    g_autoptr (GArray) sv = spline_polygon_compute_vertices (poly);
+    g_assert_cmpuint (sv->len, ==, (guint) (test_sides[i] * 2));
+    spline_element_free (poly);
+  }
+
   g_assert_true (spline_element_hit_test (r1, 25.0, 25.0, 4.0, NULL));
   g_assert_false (spline_element_hit_test (r1, 200.0, 200.0, 4.0, NULL));
   g_assert_true (spline_element_hit_test (r3, 220.0, 180.0, 4.0, NULL));

@@ -41,9 +41,10 @@ struct _SplineInspector {
   AdwSpinRow *rect_rx_row, *poly_sides_row, *poly_inner_row, *text_size_row;
   AdwSwitchRow *poly_star_row;
   AdwEntryRow *text_content_row;
-  AdwComboRow *text_font_row;
+  AdwActionRow *text_font_row;
+  GtkFontDialogButton *text_font_btn;
   AdwActionRow *text_style_row, *path_actions_row, *to_path_row;
-  GtkToggleButton *bold_btn, *italic_btn;
+  GtkToggleButton *bold_btn, *italic_btn, *align_btns[3];
 
   /* Canvas / Defaults */
   GtkColorDialogButton *def_fill_btn, *def_stroke_btn;
@@ -332,10 +333,6 @@ on_shape_edited (GObject *obj G_GNUC_UNUSED, GParamSpec *pspec G_GNUC_UNUSED, gp
   g_signal_emit (self, signals[SIG_CHANGED], 0);
 }
 
-static const char *FONT_FAMILIES[] = {
-  "Cantarell", "Sans", "Serif", "Monospace", "DejaVu Sans", "Liberation Sans"
-};
-
 static void
 on_text_edited (gpointer user_data)
 {
@@ -349,12 +346,21 @@ on_text_edited (gpointer user_data)
   const char *txt = gtk_editable_get_text (GTK_EDITABLE (self->text_content_row));
   g_free (el->data.text.text);
   el->data.text.text = g_strdup (txt && *txt ? txt : "Text");
-  guint fidx = MIN (adw_combo_row_get_selected (self->text_font_row), (guint) G_N_ELEMENTS (FONT_FAMILIES) - 1);
+  PangoFontDescription *desc = gtk_font_dialog_button_get_font_desc (self->text_font_btn);
+  const char *family = (desc && pango_font_description_get_family (desc))
+                           ? pango_font_description_get_family (desc)
+                           : "Cantarell";
   g_free (el->data.text.font_family);
-  el->data.text.font_family = g_strdup (FONT_FAMILIES[fidx]);
+  el->data.text.font_family = g_strdup (family);
   el->data.text.font_size = adw_spin_row_get_value (self->text_size_row);
   el->data.text.bold = gtk_toggle_button_get_active (self->bold_btn);
   el->data.text.italic = gtk_toggle_button_get_active (self->italic_btn);
+  for (int i = 0; i < 3; i++) {
+    if (gtk_toggle_button_get_active (self->align_btns[i])) {
+      el->data.text.align = (SplineTextAlign) i;
+      break;
+    }
+  }
   self->doc->modified = TRUE;
   g_signal_emit (self, signals[SIG_CHANGED], 0);
 }
@@ -362,6 +368,11 @@ on_text_edited (gpointer user_data)
 static void on_text_changed_cb (GtkEditable *e G_GNUC_UNUSED, gpointer d) { on_text_edited (d); }
 static void on_text_prop_cb (GObject *o G_GNUC_UNUSED, GParamSpec *p G_GNUC_UNUSED, gpointer d) { on_text_edited (d); }
 static void on_text_toggled_cb (GtkToggleButton *b G_GNUC_UNUSED, gpointer d) { on_text_edited (d); }
+static void on_text_align_toggled_cb (GtkToggleButton *b, gpointer d)
+{
+  if (gtk_toggle_button_get_active (b))
+    on_text_edited (d);
+}
 
 static void
 on_toggle_path_closed (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
@@ -685,11 +696,14 @@ spline_inspector_init (SplineInspector *self)
   g_signal_connect (self->text_content_row, "changed", G_CALLBACK (on_text_changed_cb), self);
   adw_preferences_group_add (self->shape_group, GTK_WIDGET (self->text_content_row));
 
-  const char *fonts[] = { "Cantarell", "Sans", "Serif", "Monospace", "DejaVu Sans", "Liberation Sans", NULL };
-  self->text_font_row = ADW_COMBO_ROW (adw_combo_row_new ());
+  self->text_font_row = ADW_ACTION_ROW (adw_action_row_new ());
   adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->text_font_row), "Font");
-  adw_combo_row_set_model (self->text_font_row, G_LIST_MODEL (gtk_string_list_new (fonts)));
-  g_signal_connect (self->text_font_row, "notify::selected", G_CALLBACK (on_text_prop_cb), self);
+  self->text_font_btn = GTK_FONT_DIALOG_BUTTON (gtk_font_dialog_button_new (gtk_font_dialog_new ()));
+  gtk_font_dialog_button_set_level (self->text_font_btn, GTK_FONT_LEVEL_FAMILY);
+  gtk_font_dialog_button_set_use_font (self->text_font_btn, FALSE);
+  gtk_widget_set_valign (GTK_WIDGET (self->text_font_btn), GTK_ALIGN_CENTER);
+  g_signal_connect (self->text_font_btn, "notify::font-desc", G_CALLBACK (on_text_prop_cb), self);
+  adw_action_row_add_suffix (self->text_font_row, GTK_WIDGET (self->text_font_btn));
   adw_preferences_group_add (self->shape_group, GTK_WIDGET (self->text_font_row));
 
   self->text_size_row = ADW_SPIN_ROW (adw_spin_row_new_with_range (6, 256, 2));
@@ -698,7 +712,7 @@ spline_inspector_init (SplineInspector *self)
   adw_preferences_group_add (self->shape_group, GTK_WIDGET (self->text_size_row));
 
   self->text_style_row = ADW_ACTION_ROW (adw_action_row_new ());
-  adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->text_style_row), "Style");
+  adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->text_style_row), "Style &amp; Align");
   GtkWidget *tsb = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
   gtk_widget_set_valign (tsb, GTK_ALIGN_CENTER);
   self->bold_btn = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
@@ -709,6 +723,27 @@ spline_inspector_init (SplineInspector *self)
   g_signal_connect (self->italic_btn, "toggled", G_CALLBACK (on_text_toggled_cb), self);
   gtk_box_append (GTK_BOX (tsb), GTK_WIDGET (self->bold_btn));
   gtk_box_append (GTK_BOX (tsb), GTK_WIDGET (self->italic_btn));
+  gtk_box_append (GTK_BOX (tsb), gtk_separator_new (GTK_ORIENTATION_VERTICAL));
+
+  static const char *const ALIGN_ICONS[3] = {
+    "format-justify-left-symbolic",
+    "format-justify-center-symbolic",
+    "format-justify-right-symbolic",
+  };
+  GtkToggleButton *first_al = NULL;
+  for (int i = 0; i < 3; i++) {
+    GtkWidget *ab = gtk_toggle_button_new ();
+    gtk_button_set_icon_name (GTK_BUTTON (ab), ALIGN_ICONS[i]);
+    if (!first_al) {
+      first_al = GTK_TOGGLE_BUTTON (ab);
+      gtk_toggle_button_set_active (first_al, TRUE);
+    } else {
+      gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (ab), first_al);
+    }
+    g_signal_connect (ab, "toggled", G_CALLBACK (on_text_align_toggled_cb), self);
+    gtk_box_append (GTK_BOX (tsb), ab);
+    self->align_btns[i] = GTK_TOGGLE_BUTTON (ab);
+  }
   adw_action_row_add_suffix (self->text_style_row, tsb);
   adw_preferences_group_add (self->shape_group, GTK_WIDGET (self->text_style_row));
 
@@ -964,14 +999,20 @@ spline_inspector_refresh (SplineInspector *self, SplineDocument *doc, GHashTable
   gtk_widget_set_visible (GTK_WIDGET (self->text_style_row), is_text);
   if (is_text) {
     gtk_editable_set_text (GTK_EDITABLE (self->text_content_row), single->data.text.text ? single->data.text.text : "");
-    guint fi = 0;
-    for (guint i = 0; i < G_N_ELEMENTS (FONT_FAMILIES); i++) {
-      if (g_strcmp0 (single->data.text.font_family, FONT_FAMILIES[i]) == 0) { fi = i; break; }
+    const char *ff = (single->data.text.font_family && *single->data.text.font_family)
+                         ? single->data.text.font_family
+                         : "Cantarell";
+    PangoFontDescription *cur_d = gtk_font_dialog_button_get_font_desc (self->text_font_btn);
+    if (!cur_d || g_strcmp0 (pango_font_description_get_family (cur_d), ff) != 0) {
+      PangoFontDescription *nd = pango_font_description_new ();
+      pango_font_description_set_family (nd, ff);
+      gtk_font_dialog_button_set_font_desc (self->text_font_btn, nd);
+      pango_font_description_free (nd);
     }
-    adw_combo_row_set_selected (self->text_font_row, fi);
     adw_spin_row_set_value (self->text_size_row, single->data.text.font_size);
     gtk_toggle_button_set_active (self->bold_btn, single->data.text.bold);
     gtk_toggle_button_set_active (self->italic_btn, single->data.text.italic);
+    gtk_toggle_button_set_active (self->align_btns[CLAMP ((int) single->data.text.align, 0, 2)], TRUE);
   }
 
   gboolean is_path = (single && single->type == SPLINE_ELEM_PATH);

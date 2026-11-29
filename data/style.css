@@ -14,6 +14,16 @@
         0 0 0 1px color-mix(in srgb, var(--border-color) 65%, transparent);
 }
 
+.spline-sub-pill {
+    padding: 4px 10px;
+}
+
+.spline-sub-pill entry,
+.spline-sub-pill spinbutton,
+.spline-sub-pill dropdown > button {
+    min-height: 28px;
+}
+
 .spline-osd-pill separator {
     margin: 4px 2px;
     min-width: 1px;
@@ -26,6 +36,27 @@
     min-height: 30px;
     min-width: 30px;
     padding: 0 4px;
+}
+
+.spline-osd-pill spinbutton > button {
+    border-radius: 0;
+    min-height: 28px;
+    min-width: 28px;
+    padding: 0;
+}
+
+.spline-osd-pill fontbutton > button {
+    border-radius: 9999px;
+    min-height: 28px;
+    padding: 0 10px;
+}
+
+.spline-preset-btn {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
 }
 
 .spline-osd-pill togglebutton:checked {
