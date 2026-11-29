@@ -11,6 +11,7 @@ static const SplineKeybindSpec KEYBIND_SPECS[] = {
   { "win.tool-rounded-rect", "Tools", "Rounded Rectangle Tool",   "u", { NULL } },
   { "win.tool-ellipse",      "Tools", "Ellipse Tool",             "o", { NULL } },
   { "win.tool-line",         "Tools", "Line Tool",                "l", { NULL } },
+  { "win.tool-polyline",     "Tools", "Polyline Tool",            "y", { NULL } },
   { "win.tool-polygon",      "Tools", "Polygon Tool",             "p", { NULL } },
   { "win.tool-star",         "Tools", "Star Tool",                "s", { NULL } },
   { "win.tool-pen",          "Tools", "Pen (Bézier) Tool",        "b", { NULL } },

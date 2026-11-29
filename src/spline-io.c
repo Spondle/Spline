@@ -588,11 +588,42 @@ emit_element_xml (xmlNodePtr parent, xmlNodePtr defs, int *grad_counter, const S
     }
     apply_style_xml (n, defs, grad_counter, el);
   } else if (el->type == SPLINE_ELEM_PATH) {
-    xmlNodePtr n = xmlNewChild (parent, NULL, BAD_CAST "path", NULL);
-    xmlSetProp (n, BAD_CAST "id", BAD_CAST el->id);
-    g_autofree char *d = spline_io_subpaths_to_d (el->data.path.subpaths);
-    xmlSetProp (n, BAD_CAST "d", BAD_CAST d);
-    apply_style_xml (n, defs, grad_counter, el);
+    gboolean as_polyline = FALSE;
+    if (el->data.path.subpaths->len == 1) {
+      const SplineSubPath *sp0 = g_ptr_array_index (el->data.path.subpaths, 0);
+      if (!sp0->closed && sp0->nodes->len >= 2) {
+        as_polyline = TRUE;
+        for (guint i = 0; i < sp0->nodes->len; i++) {
+          SplinePathNode nd = g_array_index (sp0->nodes, SplinePathNode, i);
+          if (nd.has_in || nd.has_out) {
+            as_polyline = FALSE;
+            break;
+          }
+        }
+      }
+    }
+    if (as_polyline) {
+      const SplineSubPath *sp0 = g_ptr_array_index (el->data.path.subpaths, 0);
+      xmlNodePtr n = xmlNewChild (parent, NULL, BAD_CAST "polyline", NULL);
+      xmlSetProp (n, BAD_CAST "id", BAD_CAST el->id);
+      GString *ps = g_string_new ("");
+      for (guint i = 0; i < sp0->nodes->len; i++) {
+        SplinePathNode nd = g_array_index (sp0->nodes, SplinePathNode, i);
+        if (i > 0) g_string_append_c (ps, ' ');
+        append_fmt (ps, nd.x);
+        g_string_append_c (ps, ',');
+        append_fmt (ps, nd.y);
+      }
+      xmlSetProp (n, BAD_CAST "points", BAD_CAST ps->str);
+      g_string_free (ps, TRUE);
+      apply_style_xml (n, defs, grad_counter, el);
+    } else {
+      xmlNodePtr n = xmlNewChild (parent, NULL, BAD_CAST "path", NULL);
+      xmlSetProp (n, BAD_CAST "id", BAD_CAST el->id);
+      g_autofree char *d = spline_io_subpaths_to_d (el->data.path.subpaths);
+      xmlSetProp (n, BAD_CAST "d", BAD_CAST d);
+      apply_style_xml (n, defs, grad_counter, el);
+    }
   } else if (el->type == SPLINE_ELEM_TEXT) {
     xmlNodePtr n = xmlNewChild (parent, NULL, BAD_CAST "text", NULL);
     xmlSetProp (n, BAD_CAST "id", BAD_CAST el->id);

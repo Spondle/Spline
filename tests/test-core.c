@@ -172,6 +172,19 @@ test_svg_io_and_render (void)
   txt->data.text.bold = TRUE;
   spline_document_add_element (doc, txt, NULL);
 
+  SplineElement *pl = spline_element_new (SPLINE_ELEM_PATH, "poly1");
+  pl->style.fill.kind = SPLINE_FILL_NONE;
+  pl->style.stroke.enabled = TRUE;
+  SplineSubPath *pl_sp = spline_subpath_new (FALSE);
+  SplinePathNode pl_n0 = { .x = 15, .y = 15 };
+  SplinePathNode pl_n1 = { .x = 65, .y = 45 };
+  SplinePathNode pl_n2 = { .x = 115, .y = 15 };
+  g_array_append_val (pl_sp->nodes, pl_n0);
+  g_array_append_val (pl_sp->nodes, pl_n1);
+  g_array_append_val (pl_sp->nodes, pl_n2);
+  g_ptr_array_add (pl->data.path.subpaths, pl_sp);
+  spline_document_add_element (doc, pl, NULL);
+
   spline_document_add_layer (doc, "Overlay");
   SplineElement *r2 = spline_element_new (SPLINE_ELEM_RECT, "r2");
   r2->data.rect.x = 420; r2->data.rect.y = 300; r2->data.rect.width = 60; r2->data.rect.height = 60;
@@ -201,10 +214,22 @@ test_svg_io_and_render (void)
   g_assert_true (pp1->data.poly.is_star);
   g_assert_cmpint (pp1->data.poly.sides, ==, 6);
 
+  g_assert_nonnull (strstr (xml, "<polyline"));
+
   SplineElement *pt1 = spline_document_find_element (parsed, "t1");
   g_assert_nonnull (pt1);
   g_assert_cmpstr (pt1->data.text.text, ==, "Spline C");
   g_assert_true (pt1->data.text.bold);
+
+  SplineElement *ppl = spline_document_find_element (parsed, "poly1");
+  g_assert_nonnull (ppl);
+  g_assert_cmpint (ppl->type, ==, SPLINE_ELEM_PATH);
+  g_assert_cmpuint (ppl->data.path.subpaths->len, ==, 1);
+  SplineSubPath *ppl_sp = g_ptr_array_index (ppl->data.path.subpaths, 0);
+  g_assert_false (ppl_sp->closed);
+  g_assert_cmpuint (ppl_sp->nodes->len, ==, 3);
+  g_assert_cmpfloat_with_epsilon (g_array_index (ppl_sp->nodes, SplinePathNode, 1).x, 65.0, 1e-4);
+  g_assert_cmpfloat_with_epsilon (g_array_index (ppl_sp->nodes, SplinePathNode, 2).y, 15.0, 1e-4);
 
   /* Path d parser with arcs */
   const char *d = "M 10 10 L 50 10 h 20 v 30 C 70 60 50 80 30 80 S 10 60 10 40 Q 5 25 10 10 A 15 15 0 0 1 25 25 Z";
@@ -262,6 +287,7 @@ test_preferences_and_keybinds (void)
   SplinePreferences *p = spline_preferences_load ();
   g_assert_nonnull (p);
   g_assert_cmpstr (spline_preferences_get_keybind (p, "win.tool-select"), ==, "v");
+  g_assert_cmpstr (spline_preferences_get_keybind (p, "win.tool-polyline"), ==, "y");
   g_assert_cmpstr (spline_preferences_get_keybind (p, "win.tool-pen"), ==, "b");
   g_assert_cmpint (p->default_width, ==, 800);
   g_assert_cmpint (p->default_height, ==, 600);

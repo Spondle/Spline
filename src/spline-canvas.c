@@ -14,7 +14,8 @@ static const SplineToolSpec TOOL_SPECS[SPLINE_TOOL_COUNT] = {
   { SPLINE_TOOL_ROUNDED_RECT, "Rounded Rect",    "tool-rounded-rect-symbolic", "U", "Drag to draw rounded rectangle (Shift = square)" },
   { SPLINE_TOOL_ELLIPSE,      "Ellipse",         "tool-ellipse-symbolic",      "O", "Drag to draw ellipse (Shift = circle, Alt = from center)" },
   { SPLINE_TOOL_LINE,         "Line",            "tool-line-symbolic",         "L", "Drag to draw line (Shift snaps to 45°)" },
-  { SPLINE_TOOL_POLYGON,      "Polygon",         "tool-polygon-symbolic",      "P", "Drag to draw polygon (adjust sides in Properties)" },
+  { SPLINE_TOOL_POLYLINE,     "Polyline",        "tool-polyline-symbolic",     "Y", "Click to add points (Shift snaps 45°); Enter, double-click, or click first point to finish" },
+  { SPLINE_TOOL_POLYGON,      "Polygon",         "tool-polygon-symbolic",      "P", "Drag to draw polygon (adjust sides below)" },
   { SPLINE_TOOL_STAR,         "Star",            "tool-star-symbolic",         "S", "Drag to draw star (adjust points & ratio in Properties)" },
   { SPLINE_TOOL_PEN,          "Pen (Bézier)",    "tool-pen-symbolic",          "B", "Click for corners, drag for curves; Enter or double-click finishes" },
   { SPLINE_TOOL_PENCIL,       "Freehand Pencil", "tool-pencil-symbolic",       "N", "Drag freely to draw smooth vector strokes" },
@@ -247,15 +248,36 @@ compute_drag_box (SplinePoint start, SplinePoint cur, gboolean shift, gboolean a
 }
 
 static void
+snap_angle_45 (double x0, double y0, double x1, double y1, double *ox, double *oy)
+{
+  double ang = atan2 (y1 - y0, x1 - x0);
+  double len = hypot (x1 - x0, y1 - y0);
+  double q = round (ang / (M_PI / 4.0)) * (M_PI / 4.0);
+  *ox = x0 + cos (q) * len;
+  *oy = y0 + sin (q) * len;
+}
+
+static void
 commit_pen_path (SplineCanvas *self, gboolean closed)
 {
   if (self->overlay->pen_nodes->len >= 2) {
-    spline_document_push_undo (self->doc, "Draw Path", NULL);
-    g_autofree char *id = spline_document_next_id (self->doc, "path");
+    SplinePathNode a = g_array_index (self->overlay->pen_nodes, SplinePathNode, self->overlay->pen_nodes->len - 2);
+    SplinePathNode b = g_array_index (self->overlay->pen_nodes, SplinePathNode, self->overlay->pen_nodes->len - 1);
+    if (!a.has_out && !b.has_in && !b.has_out && hypot (b.x - a.x, b.y - a.y) < 1.5 &&
+        self->overlay->pen_nodes->len > 2) {
+      g_array_set_size (self->overlay->pen_nodes, self->overlay->pen_nodes->len - 1);
+    }
+    gboolean is_poly = (self->active_tool == SPLINE_TOOL_POLYLINE);
+    spline_document_push_undo (self->doc, is_poly ? "Draw Polyline" : "Draw Path", NULL);
+    g_autofree char *id = spline_document_next_id (self->doc, is_poly ? "polyline" : "path");
     SplineElement *el = spline_element_new (SPLINE_ELEM_PATH, id);
     spline_style_clear (&el->style);
     spline_style_copy (&self->doc->default_style, &el->style);
-    if (!closed) el->style.stroke.enabled = TRUE;
+    if (!closed) {
+      el->style.stroke.enabled = TRUE;
+      if (is_poly)
+        el->style.fill.kind = SPLINE_FILL_NONE;
+    }
     SplineSubPath *sp = spline_subpath_new (closed);
     g_array_append_vals (sp->nodes, self->overlay->pen_nodes->data, self->overlay->pen_nodes->len);
     g_ptr_array_add (el->data.path.subpaths, sp);
@@ -412,6 +434,36 @@ on_drag_begin (GtkGestureDrag *gesture, double sx, double sy, gpointer user_data
       self->overlay->selected_sp_idx = -1;
       self->overlay->selected_node_idx = -1;
       spline_canvas_select_single (self, hit->id);
+    }
+    self->drag_mode = DRAG_NONE;
+    gtk_widget_queue_draw (GTK_WIDGET (self));
+  } else if (self->active_tool == SPLINE_TOOL_POLYLINE) {
+    if (self->overlay->pen_nodes->len >= 3) {
+      SplinePathNode f = g_array_index (self->overlay->pen_nodes, SplinePathNode, 0);
+      double fx, fy;
+      spline_viewport_doc_to_screen (&self->viewport, f.x, f.y, &fx, &fy);
+      if (hypot (sx - fx, sy - fy) <= 10.0) {
+        commit_pen_path (self, TRUE);
+        return;
+      }
+    }
+    double px, py;
+    spline_document_snap_point (self->doc, dx, dy, NULL, &px, &py, NULL);
+    if (shift && self->overlay->pen_nodes->len > 0) {
+      SplinePathNode last = g_array_index (self->overlay->pen_nodes, SplinePathNode,
+                                           self->overlay->pen_nodes->len - 1);
+      snap_angle_45 (last.x, last.y, px, py, &px, &py);
+    }
+    gboolean append = TRUE;
+    if (self->overlay->pen_nodes->len > 0) {
+      SplinePathNode last = g_array_index (self->overlay->pen_nodes, SplinePathNode,
+                                           self->overlay->pen_nodes->len - 1);
+      if (hypot (px - last.x, py - last.y) < 1.5)
+        append = FALSE;
+    }
+    if (append) {
+      SplinePathNode nd = { .x = px, .y = py };
+      g_array_append_val (self->overlay->pen_nodes, nd);
     }
     self->drag_mode = DRAG_NONE;
     gtk_widget_queue_draw (GTK_WIDGET (self));
@@ -895,7 +947,8 @@ on_click_pressed (GtkGestureClick *gesture, int n_press, double sx, double sy, g
   spline_viewport_screen_to_doc (&self->viewport, sx, sy, &dx, &dy);
 
   if (btn == 1 && n_press == 2) {
-    if (self->active_tool == SPLINE_TOOL_PEN && self->overlay->pen_nodes->len >= 2) {
+    if ((self->active_tool == SPLINE_TOOL_PEN || self->active_tool == SPLINE_TOOL_POLYLINE) &&
+        self->overlay->pen_nodes->len >= 2) {
       commit_pen_path (self, FALSE);
       return;
     }
@@ -1002,7 +1055,7 @@ on_click_pressed (GtkGestureClick *gesture, int n_press, double sx, double sy, g
 }
 
 static void
-on_motion (GtkEventControllerMotion *ctrl G_GNUC_UNUSED, double sx, double sy, gpointer user_data)
+on_motion (GtkEventControllerMotion *ctrl, double sx, double sy, gpointer user_data)
 {
   SplineCanvas *self = SPLINE_CANVAS (user_data);
   self->has_pointer = TRUE;
@@ -1013,9 +1066,18 @@ on_motion (GtkEventControllerMotion *ctrl G_GNUC_UNUSED, double sx, double sy, g
   g_signal_emit (self, signals[SIG_CURSOR_MOVED], 0, TRUE, dx, dy);
 
   if (self->drag_mode != DRAG_NONE) return;
-  if (self->active_tool == SPLINE_TOOL_PEN && self->overlay->pen_nodes->len > 0) {
+  if ((self->active_tool == SPLINE_TOOL_PEN || self->active_tool == SPLINE_TOOL_POLYLINE) &&
+      self->overlay->pen_nodes->len > 0) {
+    GdkModifierType mstate = gtk_event_controller_get_current_event_state (GTK_EVENT_CONTROLLER (ctrl));
+    gboolean shift = (mstate & GDK_SHIFT_MASK) != 0;
+    double px = dx, py = dy;
+    if (self->active_tool == SPLINE_TOOL_POLYLINE && shift) {
+      SplinePathNode last = g_array_index (self->overlay->pen_nodes, SplinePathNode,
+                                           self->overlay->pen_nodes->len - 1);
+      snap_angle_45 (last.x, last.y, dx, dy, &px, &py);
+    }
     self->overlay->has_pen_cursor = TRUE;
-    self->overlay->pen_cursor_doc = (SplinePoint) { dx, dy };
+    self->overlay->pen_cursor_doc = (SplinePoint) { px, py };
     gboolean close_h = FALSE;
     if (self->overlay->pen_nodes->len >= 3) {
       SplinePathNode f = g_array_index (self->overlay->pen_nodes, SplinePathNode, 0);
@@ -1205,7 +1267,7 @@ on_key_pressed (GtkEventControllerKey *ctrl G_GNUC_UNUSED,
     return TRUE;
   }
 
-  if (self->active_tool == SPLINE_TOOL_PEN) {
+  if (self->active_tool == SPLINE_TOOL_PEN || self->active_tool == SPLINE_TOOL_POLYLINE) {
     if (g_strcmp0 (name, "Return") == 0 || g_strcmp0 (name, "KP_Enter") == 0) {
       commit_pen_path (self, FALSE);
       return TRUE;
@@ -1506,10 +1568,12 @@ void
 spline_canvas_set_active_tool (SplineCanvas *self, SplineToolId tool_id)
 {
   if (tool_id < 0 || tool_id >= SPLINE_TOOL_COUNT) return;
-  if (self->active_tool == SPLINE_TOOL_PEN && tool_id != SPLINE_TOOL_PEN &&
+  if ((self->active_tool == SPLINE_TOOL_PEN || self->active_tool == SPLINE_TOOL_POLYLINE) &&
+      tool_id != self->active_tool &&
       self->overlay->pen_nodes->len >= 2) {
     commit_pen_path (self, FALSE);
-  } else if (self->active_tool == SPLINE_TOOL_PEN && tool_id != SPLINE_TOOL_PEN) {
+  } else if ((self->active_tool == SPLINE_TOOL_PEN || self->active_tool == SPLINE_TOOL_POLYLINE) &&
+             tool_id != self->active_tool) {
     g_array_set_size (self->overlay->pen_nodes, 0);
     self->overlay->has_pen_cursor = FALSE;
   }

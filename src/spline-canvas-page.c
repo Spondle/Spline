@@ -41,7 +41,7 @@ struct _SplineCanvasPage {
   GtkScale *width_scale;
 
   GtkWidget *tool_btns[SPLINE_TOOL_COUNT];
-  GtkWidget *shape_tiles[6]; /* rect, rrect, ellipse, line, poly, star */
+  GtkWidget *shape_tiles[7]; /* rect, rrect, ellipse, line, polyline, poly, star */
   SplineToolId last_shape_tool;
 
   /* Shapes popover & sub-pills */
@@ -75,9 +75,9 @@ struct _SplineCanvasPage {
 
 G_DEFINE_FINAL_TYPE (SplineCanvasPage, spline_canvas_page, ADW_TYPE_BIN)
 
-static const SplineToolId SHAPE_TOOL_IDS[6] = {
+static const SplineToolId SHAPE_TOOL_IDS[7] = {
   SPLINE_TOOL_RECT, SPLINE_TOOL_ROUNDED_RECT, SPLINE_TOOL_ELLIPSE,
-  SPLINE_TOOL_LINE, SPLINE_TOOL_POLYGON, SPLINE_TOOL_STAR
+  SPLINE_TOOL_LINE, SPLINE_TOOL_POLYLINE, SPLINE_TOOL_POLYGON, SPLINE_TOOL_STAR
 };
 
 static gboolean
@@ -554,7 +554,7 @@ build_osd_toolbar (SplineCanvasPage *self)
   self->shapes_btn = gtk_menu_button_new ();
   gtk_widget_add_css_class (self->shapes_btn, "flat");
   gtk_widget_add_css_class (self->shapes_btn, "spline-shapes-button");
-  gtk_widget_set_tooltip_text (self->shapes_btn, "Shapes (R / U / O / L / P / S)");
+  gtk_widget_set_tooltip_text (self->shapes_btn, "Shapes (R / U / O / L / Y / P / S)");
   GtkWidget *sbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
   self->shapes_btn_icon = gtk_image_new_from_icon_name ("tool-rect-symbolic");
   GtkWidget *sarrow = gtk_image_new_from_icon_name ("pan-down-symbolic");
@@ -583,7 +583,7 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_grid_set_column_spacing (GTK_GRID (sgrid), 6);
 
   GtkToggleButton *tile_anchor = NULL;
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 7; i++) {
     const SplineToolSpec *sp = spline_canvas_get_tool_spec (SHAPE_TOOL_IDS[i]);
     GtkWidget *tile = gtk_toggle_button_new ();
     gtk_widget_add_css_class (tile, "flat");
@@ -596,7 +596,7 @@ build_osd_toolbar (SplineCanvasPage *self)
     g_object_set_data (G_OBJECT (tile), "page", self);
     g_signal_connect (tile, "toggled", G_CALLBACK (on_shape_tile_toggled), GINT_TO_POINTER (sp->id));
     self->shape_tiles[i] = tile;
-    gtk_grid_attach (GTK_GRID (sgrid), tile, i % 3, i / 3, 1, 1);
+    gtk_grid_attach (GTK_GRID (sgrid), tile, i % 4, i / 4, 1, 1);
   }
   gtk_box_append (GTK_BOX (sbox_pop), sgrid);
 
@@ -1196,7 +1196,7 @@ spline_canvas_page_sync_controls (SplineCanvasPage *self)
     gtk_widget_add_css_class (self->shapes_btn, "spline-tool-active");
     gtk_image_set_from_icon_name (GTK_IMAGE (self->shapes_btn_icon),
                                   spline_canvas_get_tool_spec (tid)->icon_name);
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 7; i++)
       gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->shape_tiles[i]), SHAPE_TOOL_IDS[i] == tid);
   } else {
     gtk_widget_remove_css_class (self->shapes_btn, "spline-tool-active");
