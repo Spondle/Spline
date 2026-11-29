@@ -135,32 +135,30 @@ draw_dual_swatch (GtkDrawingArea *area G_GNUC_UNUSED,
     }
   }
 
-  /* Bottom-right: Stroke circle (Paint-style overlapping circles) */
-  double sx = w * 0.65, sy = h * 0.63, sr = 7.5;
-  if (st.stroke.enabled) {
-    cairo_arc (cr, sx, sy, sr, 0, 2.0 * G_PI);
+  /* Bottom-right: Stroke circle (Paint's overlapping circles geometry) */
+  double r = MAX (5.0, MIN (w, h) * 0.34);
+  double sx = (double) w - r - 1.5, sy = (double) h - r - 1.5;
+  cairo_arc (cr, sx, sy, r, 0.0, 2.0 * G_PI);
+  if (st.stroke.enabled)
     cairo_set_source_rgba (cr, st.stroke.color.r, st.stroke.color.g, st.stroke.color.b, st.stroke.color.a);
-    cairo_fill_preserve (cr);
-    cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.85);
-    cairo_set_line_width (cr, 1.2);
-    cairo_stroke (cr);
-  } else {
-    cairo_arc (cr, sx, sy, sr, 0, 2.0 * G_PI);
+  else
     cairo_set_source_rgba (cr, 0.85, 0.85, 0.88, 0.45);
-    cairo_fill_preserve (cr);
-    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.35);
-    cairo_set_line_width (cr, 1.2);
-    cairo_stroke (cr);
-  }
+  cairo_fill (cr);
+  cairo_set_line_width (cr, 1.0);
+  cairo_set_source_rgba (cr, 0.5, 0.5, 0.55, 0.55);
+  cairo_arc (cr, sx, sy, r - 0.5, 0.0, 2.0 * G_PI);
+  cairo_stroke (cr);
 
   /* Top-left: Fill circle */
-  double fx = w * 0.36, fy = h * 0.38, fr = 8.5;
-  cairo_arc (cr, fx, fy, fr, 0, 2.0 * G_PI);
+  double fr = r + 0.8;
+  double fx = r + 1.5, fy = r + 1.5;
+  cairo_arc (cr, fx, fy, fr, 0.0, 2.0 * G_PI);
   if (st.fill.kind == SPLINE_FILL_NONE) {
     cairo_set_source_rgb (cr, 0.96, 0.96, 0.97);
-    cairo_fill_preserve (cr);
-    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.35);
+    cairo_fill (cr);
     cairo_set_line_width (cr, 1.0);
+    cairo_set_source_rgba (cr, 0.5, 0.5, 0.55, 0.55);
+    cairo_arc (cr, fx, fy, fr - 0.5, 0.0, 2.0 * G_PI);
     cairo_stroke (cr);
     cairo_set_source_rgb (cr, 0.88, 0.11, 0.14);
     cairo_set_line_width (cr, 1.8);
@@ -171,9 +169,10 @@ draw_dual_swatch (GtkDrawingArea *area G_GNUC_UNUSED,
   } else {
     SplineColor fc = st.fill.color;
     cairo_set_source_rgba (cr, fc.r, fc.g, fc.b, fc.a);
-    cairo_fill_preserve (cr);
-    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.25);
+    cairo_fill (cr);
     cairo_set_line_width (cr, 1.0);
+    cairo_set_source_rgba (cr, 0.5, 0.5, 0.55, 0.55);
+    cairo_arc (cr, fx, fy, fr - 0.5, 0.0, 2.0 * G_PI);
     cairo_stroke (cr);
   }
 }
@@ -351,6 +350,14 @@ on_text_edit_btn_clicked (GtkButton *b G_GNUC_UNUSED, gpointer user_data)
   SplineElement *single = find_single_selected_element (self);
   if (single && single->type == SPLINE_ELEM_TEXT)
     spline_canvas_open_text_popover (self->canvas, single);
+}
+
+static void
+on_width_preset_clicked (GtkButton *btn, gpointer user_data)
+{
+  SplineCanvasPage *self = SPLINE_CANVAS_PAGE (user_data);
+  double w = (double) GPOINTER_TO_INT (g_object_get_data (G_OBJECT (btn), "width-px"));
+  gtk_range_set_value (GTK_RANGE (self->width_scale), w);
 }
 
 static void
@@ -550,8 +557,11 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_widget_set_tooltip_text (self->shapes_btn, "Shapes (R / U / O / L / P / S)");
   GtkWidget *sbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
   self->shapes_btn_icon = gtk_image_new_from_icon_name ("tool-rect-symbolic");
+  GtkWidget *sarrow = gtk_image_new_from_icon_name ("pan-down-symbolic");
+  gtk_image_set_pixel_size (GTK_IMAGE (sarrow), 12);
+  gtk_widget_set_opacity (sarrow, 0.75);
   gtk_box_append (GTK_BOX (sbox), self->shapes_btn_icon);
-  gtk_box_append (GTK_BOX (sbox), gtk_image_new_from_icon_name ("pan-down-symbolic"));
+  gtk_box_append (GTK_BOX (sbox), sarrow);
   gtk_menu_button_set_child (GTK_MENU_BUTTON (self->shapes_btn), sbox);
 
   self->shapes_popover = gtk_popover_new ();
@@ -613,6 +623,46 @@ build_osd_toolbar (SplineCanvasPage *self)
   }
 
   gtk_box_append (GTK_BOX (pill), gtk_separator_new (GTK_ORIENTATION_VERTICAL));
+
+  /* Stroke Width Pill Button (before Color button, matching Paint!) */
+  self->width_btn = gtk_menu_button_new ();
+  gtk_widget_add_css_class (self->width_btn, "flat");
+  gtk_menu_button_set_label (GTK_MENU_BUTTON (self->width_btn), "2 px");
+  gtk_widget_add_css_class (self->width_btn, "spline-size-button");
+  gtk_widget_set_tooltip_text (self->width_btn, "Stroke Width");
+  self->width_popover = gtk_popover_new ();
+  gtk_popover_set_position (GTK_POPOVER (self->width_popover), GTK_POS_TOP);
+  GtkWidget *wbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
+  gtk_widget_set_margin_top (wbox, 10);
+  gtk_widget_set_margin_bottom (wbox, 10);
+  gtk_widget_set_margin_start (wbox, 12);
+  gtk_widget_set_margin_end (wbox, 12);
+  GtkWidget *wheading = gtk_label_new ("Stroke Width");
+  gtk_widget_add_css_class (wheading, "heading");
+  gtk_widget_set_halign (wheading, GTK_ALIGN_START);
+  gtk_box_append (GTK_BOX (wbox), wheading);
+  self->width_scale = GTK_SCALE (gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 0.5, 32.0, 0.5));
+  gtk_widget_set_size_request (GTK_WIDGET (self->width_scale), 190, -1);
+  gtk_scale_set_draw_value (self->width_scale, TRUE);
+  gtk_scale_set_value_pos (self->width_scale, GTK_POS_RIGHT);
+  gtk_range_set_value (GTK_RANGE (self->width_scale), 2.0);
+  g_signal_connect (self->width_scale, "value-changed", G_CALLBACK (on_width_scale_changed), self);
+  gtk_box_append (GTK_BOX (wbox), GTK_WIDGET (self->width_scale));
+  GtkWidget *wpresets = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_widget_set_halign (wpresets, GTK_ALIGN_CENTER);
+  static const int WIDTH_PRESETS[] = { 1, 2, 4, 8, 16 };
+  for (gsize i = 0; i < G_N_ELEMENTS (WIDTH_PRESETS); i++) {
+    g_autofree char *lbl = g_strdup_printf ("%d", WIDTH_PRESETS[i]);
+    GtkWidget *wb = gtk_button_new_with_label (lbl);
+    gtk_widget_add_css_class (wb, "flat");
+    g_object_set_data (G_OBJECT (wb), "width-px", GINT_TO_POINTER (WIDTH_PRESETS[i]));
+    g_signal_connect (wb, "clicked", G_CALLBACK (on_width_preset_clicked), self);
+    gtk_box_append (GTK_BOX (wpresets), wb);
+  }
+  gtk_box_append (GTK_BOX (wbox), wpresets);
+  gtk_popover_set_child (GTK_POPOVER (self->width_popover), wbox);
+  gtk_menu_button_set_popover (GTK_MENU_BUTTON (self->width_btn), self->width_popover);
+  gtk_box_append (GTK_BOX (pill), self->width_btn);
 
   /* Paint-style dual Fill/Stroke Color Button + Palette Popover */
   self->color_btn = gtk_menu_button_new ();
@@ -696,30 +746,6 @@ build_osd_toolbar (SplineCanvasPage *self)
   gtk_popover_set_child (GTK_POPOVER (self->color_popover), cbox);
   gtk_menu_button_set_popover (GTK_MENU_BUTTON (self->color_btn), self->color_popover);
   gtk_box_append (GTK_BOX (pill), self->color_btn);
-
-  /* Stroke Width Pill Button */
-  self->width_btn = gtk_menu_button_new ();
-  gtk_widget_add_css_class (self->width_btn, "flat");
-  gtk_menu_button_set_label (GTK_MENU_BUTTON (self->width_btn), "2 px");
-  gtk_widget_add_css_class (self->width_btn, "spline-size-button");
-  gtk_widget_set_tooltip_text (self->width_btn, "Stroke Width");
-  self->width_popover = gtk_popover_new ();
-  gtk_popover_set_position (GTK_POPOVER (self->width_popover), GTK_POS_TOP);
-  GtkWidget *wbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
-  gtk_widget_set_margin_top (wbox, 8);
-  gtk_widget_set_margin_bottom (wbox, 8);
-  gtk_widget_set_margin_start (wbox, 10);
-  gtk_widget_set_margin_end (wbox, 10);
-  gtk_box_append (GTK_BOX (wbox), gtk_label_new ("Stroke Width (px)"));
-  self->width_scale = GTK_SCALE (gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 0.5, 32.0, 0.5));
-  gtk_widget_set_size_request (GTK_WIDGET (self->width_scale), 160, -1);
-  gtk_scale_set_draw_value (self->width_scale, TRUE);
-  gtk_range_set_value (GTK_RANGE (self->width_scale), 2.0);
-  g_signal_connect (self->width_scale, "value-changed", G_CALLBACK (on_width_scale_changed), self);
-  gtk_box_append (GTK_BOX (wbox), GTK_WIDGET (self->width_scale));
-  gtk_popover_set_child (GTK_POPOVER (self->width_popover), wbox);
-  gtk_menu_button_set_popover (GTK_MENU_BUTTON (self->width_btn), self->width_popover);
-  gtk_box_append (GTK_BOX (pill), self->width_btn);
 
   return pill;
 }

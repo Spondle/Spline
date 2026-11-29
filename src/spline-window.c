@@ -835,22 +835,23 @@ build_primary_menu (SplineWindow *self)
 {
   g_autoptr (GMenu) menu = g_menu_new ();
 
-  g_autoptr (GMenu) sec_top = g_menu_new ();
+  g_autoptr (GMenu) sec_theme = g_menu_new ();
   g_autoptr (GMenuItem) theme_item = g_menu_item_new (NULL, NULL);
   g_menu_item_set_attribute (theme_item, "custom", "s", "theme");
-  g_menu_append_item (sec_top, theme_item);
+  g_menu_append_item (sec_theme, theme_item);
+  g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_theme));
+
+  g_autoptr (GMenu) sec_zoom = g_menu_new ();
   g_autoptr (GMenuItem) zoom_item = g_menu_item_new (NULL, NULL);
   g_menu_item_set_attribute (zoom_item, "custom", "s", "zoom");
-  g_menu_append_item (sec_top, zoom_item);
-  g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_top));
+  g_menu_append_item (sec_zoom, zoom_item);
+  g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_zoom));
 
   g_autoptr (GMenu) sec_file = g_menu_new ();
   g_menu_append (sec_file, "New Window", "app.new-window");
-  g_menu_append (sec_file, "New Canvas…", "win.new-tab");
   g_menu_append (sec_file, "Save", "win.save");
   g_menu_append (sec_file, "Save As…", "win.save-as");
   g_menu_append (sec_file, "Export PNG…", "win.export-png");
-  g_menu_append (sec_file, "Import SVG into Layer…", "win.import-layer");
   g_menu_append_section (menu, NULL, G_MENU_MODEL (sec_file));
 
   g_autoptr (GMenu) sec_subs = g_menu_new ();
@@ -870,14 +871,22 @@ build_primary_menu (SplineWindow *self)
   g_menu_append_submenu (sec_subs, "Edit", G_MENU_MODEL (edit_sub));
 
   g_autoptr (GMenu) canvas_sub = g_menu_new ();
-  g_menu_append (canvas_sub, "Canvas Properties…", "win.resize-canvas");
-  g_menu_append (canvas_sub, "Bring to Front", "win.bring-front");
-  g_menu_append (canvas_sub, "Raise", "win.raise");
-  g_menu_append (canvas_sub, "Lower", "win.lower");
-  g_menu_append (canvas_sub, "Send to Back", "win.send-back");
+  g_autoptr (GMenu) canvas_props_sec = g_menu_new ();
+  g_menu_append (canvas_props_sec, "Canvas Properties…", "win.resize-canvas");
+  g_menu_append_section (canvas_sub, NULL, G_MENU_MODEL (canvas_props_sec));
+  g_autoptr (GMenu) canvas_ord_sec = g_menu_new ();
+  g_menu_append (canvas_ord_sec, "Bring to Front", "win.bring-front");
+  g_menu_append (canvas_ord_sec, "Raise", "win.raise");
+  g_menu_append (canvas_ord_sec, "Lower", "win.lower");
+  g_menu_append (canvas_ord_sec, "Send to Back", "win.send-back");
+  g_menu_append_section (canvas_sub, NULL, G_MENU_MODEL (canvas_ord_sec));
+  g_autoptr (GMenu) canvas_lyr_sec = g_menu_new ();
+  g_menu_append (canvas_lyr_sec, "Import SVG into Layer…", "win.import-layer");
+  g_menu_append_section (canvas_sub, "Layers", G_MENU_MODEL (canvas_lyr_sec));
   g_menu_append_submenu (sec_subs, "Canvas", G_MENU_MODEL (canvas_sub));
 
   g_autoptr (GMenu) view_sub = g_menu_new ();
+  g_menu_append (view_sub, "Fit to Window", "win.zoom-fit");
   g_menu_append (view_sub, "Show Grid", "win.toggle-grid");
   g_menu_append (view_sub, "Snap to Grid & Objects", "win.toggle-snap");
   g_menu_append (view_sub, "Floating Toolbar", "win.toggle-toolbar");
@@ -904,27 +913,27 @@ build_primary_menu (SplineWindow *self)
   }
 
   /* Zoom row custom child (just like Paint!) */
-  GtkWidget *zrow = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+  GtkWidget *zrow = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
   gtk_widget_add_css_class (zrow, "spline-menu-zoom-row");
+  gtk_widget_set_halign (zrow, GTK_ALIGN_CENTER);
   GtkWidget *zout = gtk_button_new_from_icon_name ("zoom-out-symbolic");
+  gtk_widget_add_css_class (zout, "circular");
   gtk_widget_add_css_class (zout, "flat");
+  gtk_widget_set_tooltip_text (zout, "Zoom Out (Ctrl+-)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (zout), "win.zoom-out");
   self->zoom_pct_btn = GTK_BUTTON (gtk_button_new_with_label ("100%"));
   gtk_widget_add_css_class (GTK_WIDGET (self->zoom_pct_btn), "flat");
   gtk_widget_add_css_class (GTK_WIDGET (self->zoom_pct_btn), "spline-zoom-label");
-  gtk_widget_set_hexpand (GTK_WIDGET (self->zoom_pct_btn), TRUE);
+  gtk_widget_set_tooltip_text (GTK_WIDGET (self->zoom_pct_btn), "Zoom 100% (Ctrl+1)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (self->zoom_pct_btn), "win.zoom-100");
   GtkWidget *zin = gtk_button_new_from_icon_name ("zoom-in-symbolic");
+  gtk_widget_add_css_class (zin, "circular");
   gtk_widget_add_css_class (zin, "flat");
+  gtk_widget_set_tooltip_text (zin, "Zoom In (Ctrl++)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (zin), "win.zoom-in");
-  GtkWidget *zfit = gtk_button_new_from_icon_name ("zoom-fit-best-symbolic");
-  gtk_widget_add_css_class (zfit, "flat");
-  gtk_widget_set_tooltip_text (zfit, "Zoom to Fit (Ctrl+0)");
-  gtk_actionable_set_action_name (GTK_ACTIONABLE (zfit), "win.zoom-fit");
   gtk_box_append (GTK_BOX (zrow), zout);
   gtk_box_append (GTK_BOX (zrow), GTK_WIDGET (self->zoom_pct_btn));
   gtk_box_append (GTK_BOX (zrow), zin);
-  gtk_box_append (GTK_BOX (zrow), zfit);
   gtk_popover_menu_add_child (GTK_POPOVER_MENU (pop), zrow, "zoom");
 
   return pop;
@@ -934,18 +943,23 @@ static GtkWidget *
 build_info_popover (SplineWindow *self)
 {
   GtkWidget *pop = gtk_popover_new ();
-  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
+  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 10);
+  gtk_widget_add_css_class (box, "spline-info-grid");
   gtk_widget_set_margin_top (box, 10);
   gtk_widget_set_margin_bottom (box, 10);
   gtk_widget_set_margin_start (box, 12);
   gtk_widget_set_margin_end (box, 12);
 
+  GtkWidget *heading = gtk_label_new ("Canvas Properties");
+  gtk_widget_add_css_class (heading, "heading");
+  gtk_widget_set_halign (heading, GTK_ALIGN_START);
+  gtk_box_append (GTK_BOX (box), heading);
+
   GtkWidget *grid = gtk_grid_new ();
   gtk_grid_set_row_spacing (GTK_GRID (grid), 6);
-  gtk_grid_set_column_spacing (GTK_GRID (grid), 12);
-  gtk_widget_add_css_class (grid, "spline-info-grid");
+  gtk_grid_set_column_spacing (GTK_GRID (grid), 18);
 
-  const char *keys[5] = { "Dimensions", "Layers", "Zoom", "Background", "File" };
+  const char *keys[5] = { "Dimensions", "Layers", "Zoom", "Background", "Location" };
   GtkLabel **targets[5] = {
     &self->info_dims_label, &self->info_layers_label, &self->info_zoom_label,
     &self->info_bg_label, &self->info_path_label
@@ -953,9 +967,11 @@ build_info_popover (SplineWindow *self)
   for (int i = 0; i < 5; i++) {
     GtkWidget *kl = gtk_label_new (keys[i]);
     gtk_widget_add_css_class (kl, "spline-dim-label");
-    gtk_label_set_xalign (GTK_LABEL (kl), 0.0f);
+    gtk_widget_set_halign (kl, GTK_ALIGN_START);
     *targets[i] = GTK_LABEL (gtk_label_new ("—"));
-    gtk_label_set_xalign (*targets[i], 0.0f);
+    gtk_widget_set_halign (GTK_WIDGET (*targets[i]), GTK_ALIGN_END);
+    gtk_widget_set_hexpand (GTK_WIDGET (*targets[i]), TRUE);
+    gtk_label_set_selectable (*targets[i], TRUE);
     gtk_grid_attach (GTK_GRID (grid), kl, 0, i, 1, 1);
     gtk_grid_attach (GTK_GRID (grid), GTK_WIDGET (*targets[i]), 1, i, 1, 1);
   }
@@ -1006,11 +1022,6 @@ build_header_bar (SplineWindow *self)
   gtk_widget_set_tooltip_text (new_btn, "New Canvas (Ctrl+N)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (new_btn), "win.new-tab");
   adw_header_bar_pack_start (ADW_HEADER_BAR (hb), new_btn);
-
-  GtkWidget *save_btn = gtk_button_new_from_icon_name ("document-save-symbolic");
-  gtk_widget_set_tooltip_text (save_btn, "Save SVG (Ctrl+S)");
-  gtk_actionable_set_action_name (GTK_ACTIONABLE (save_btn), "win.save");
-  adw_header_bar_pack_start (ADW_HEADER_BAR (hb), save_btn);
 
   GtkWidget *menu_btn = gtk_menu_button_new ();
   gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (menu_btn), "open-menu-symbolic");
