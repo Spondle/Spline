@@ -1,0 +1,22 @@
+app-id: io.github.spondle.Spline
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: spline
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+modules:
+  - name: spline
+    buildsystem: meson
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - build
+          - .flatpak-builder
+          - .git
+          - dist-rpm
+          - dist-deb

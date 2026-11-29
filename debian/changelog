@@ -1,0 +1,9 @@
+spline (0.1.0-1) unstable; urgency=medium
+
+  * Initial release:
+    - GNOME Adwaita multi-tab SVG vector editor built with C, GTK 4, and Libadwaita
+    - 13 vector tools (Select, Nodes, Rect, Rounded Rect, Ellipse, Line, Polygon, Star, Pen, Pencil, Text, Eyedropper, Pan)
+    - Gradients, stroke dashes/caps/arrowheads, layers, live SVG XML editor, PNG export
+    - Preferences and customizable keybinds plus Flatpak, RPM, and Debian packaging
+
+ -- spondle <noreply@example.invalid>  Sun, 29 Nov 2026 01:20:00 -0500

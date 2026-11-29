@@ -1,0 +1,30 @@
+Source: spline
+Section: graphics
+Priority: optional
+Maintainer: spondle <noreply@example.invalid>
+Build-Depends:
+ debhelper-compat (= 13),
+ appstream,
+ desktop-file-utils,
+ libadwaita-1-dev (>= 1.6),
+ libcairo2-dev,
+ libgtk-4-dev (>= 4.12),
+ libpango1.0-dev,
+ libxml2-dev,
+ meson,
+ pkgconf
+Standards-Version: 4.7.0
+Homepage: https://github.com/Spondle/Spline
+Vcs-Git: https://github.com/Spondle/Spline.git
+Vcs-Browser: https://github.com/Spondle/Spline
+Rules-Requires-Root: no
+
+Package: spline
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ hicolor-icon-theme
+Description: Clean GNOME SVG vector editor built with GTK 4 and Libadwaita
+ Spline is a fast, GNOME-native SVG vector graphics editor written in C
+ with GTK 4, Libadwaita, Cairo, PangoCairo, and libxml2.

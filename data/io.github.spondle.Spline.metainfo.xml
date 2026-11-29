@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.spondle.Spline</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Spline</name>
+  <summary>Create and edit SVG vector graphics in a clean GNOME workspace</summary>
+  <description>
+    <p>
+      Spline is a fast, GNOME-native SVG vector graphics editor written in C
+      with GTK 4, Libadwaita, Cairo, PangoCairo, and libxml2.
+    </p>
+    <ul>
+      <li>13 vector tools: Select, Node Edit, Rectangle, Rounded Rectangle, Ellipse, Line, Polygon (3–24 sides), Star, Pen (Bézier), Freehand Pencil, Text, Eyedropper, and Pan</li>
+      <li>Rich fills &amp; strokes: Adwaita quick palette, Solid, Linear &amp; Radial gradients, dash patterns, caps, and arrowheads</li>
+      <li>Rich text options with font family, size, Bold, Italic, alignment, outline stroke, and inline text editing</li>
+      <li>Multi-layer panel with visibility/lock toggles, grouping, alignment guides, Convert to Path, and PNG export</li>
+      <li>Two-way Live SVG XML editor (F12) and customizable keyboard shortcuts &amp; preferences</li>
+    </ul>
+  </description>
+  <developer id="io.github.spondle">
+    <name>spondle</name>
+  </developer>
+  <url type="homepage">https://github.com/Spondle/Spline</url>
+  <url type="bugtracker">https://github.com/Spondle/Spline/issues</url>
+  <url type="vcs-browser">https://github.com/Spondle/Spline</url>
+  <launchable type="desktop-id">io.github.spondle.Spline.desktop</launchable>
+  <provides>
+    <binary>spline</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-11-29">
+      <description>
+        <p>Initial release of Spline:</p>
+        <ul>
+          <li>GNOME Adwaita multi-tab SVG editor with floating toolbar and collapsible Properties &amp; Layers sidebar</li>
+          <li>13 vector tools including configurable polygons/stars, Bézier paths, freehand smoothing, and styled text</li>
+          <li>Solid, linear gradient, and radial gradient fills, stroke presets, and arrowheads</li>
+          <li>Live SVG XML source editor (F12), PNG export, preferences, and customizable keybinds</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>
